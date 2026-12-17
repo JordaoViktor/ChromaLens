@@ -1,106 +1,82 @@
 # ChromaLens
 
-Real-time color picker for your camera: point at a surface, read the apparent color inside the
-center reticle, and get a live HEX, RGB and HSL value. Python and OpenCV analyze a small ROI;
-Next.js provides the single-page interface. Local-first, no login, no database, no paid services.
+**Local-first real-time camera color picker, powered by Python and OpenCV.**
 
-![Desktop screenshot](docs/screenshots/desktop.png)
-![Mobile screenshot](docs/screenshots/mobile.png)
+![Status](https://img.shields.io/badge/status-local%20MVP-green)
+![Python](https://img.shields.io/badge/Python-FastAPI-3776AB?logo=python&logoColor=white)
+![OpenCV](https://img.shields.io/badge/Vision-OpenCV-5C3EE8?logo=opencv&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-TypeScript-000000?logo=nextdotjs)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![CI](https://img.shields.io/badge/CI-GitHub%20Actions-green)
+![License](https://img.shields.io/badge/license-MIT-blue)
 
-## Features (Phase 1 MVP)
+## Overview
 
-- Single responsive page for desktop and mobile; camera preview with a centered square reticle
-  aligned to the actual sampled pixels (`object-fit: contain` bounds).
-- Explicit **Enable camera** action, rear-camera preference, camera switching when supported, and
-  **Stop camera** that releases all tracks.
-- Live smoothed HEX, RGB and HSL with color swatch, sample stability, quality heuristic flags
-  (`mixed`, `too_dark`, `clipped`, `glare`, `small_sample`) and spatial spread.
-- **Freeze color** / **Resume**, **Copy HEX** with feedback and a manual-select fallback.
-- Image upload fallback (PNG/JPEG, center sampled) when camera access is unavailable or denied.
-- Stateless FastAPI endpoint with strict size/dimension/format validation, bounded concurrency,
-  no frame persistence and safe JSON errors.
-- Docker Compose, Makefile, GitHub Actions CI, pytest/Vitest/Playwright tests, docs.
+ChromaLens reads the apparent color of a physical object through a phone camera or desktop
+webcam and returns a live **HEX**, **RGB**, **HSL** and color swatch. Point the surface at the
+centered reticle, freeze or copy the reading, and resume sampling when ready. Python and OpenCV
+analyze a small center patch; Next.js provides the single-page interface. No paid API, cloud
+service, account, database or AI model is required.
 
-## Stack and actual versions
+Implemented: explicit camera permission flow with rear-camera preference and switching, live
+preview with a reticle aligned to the actual sampled pixels, 5 samples/s ROI sampling, EMA
+smoothing with reset on large color transitions, quality heuristics (stable/mixed/too dark/
+clipped/glare/small sample), freeze/resume, copy HEX with fallback, image upload fallback,
+stateless FastAPI endpoint with strict validation and bounded concurrency, Docker Compose,
+CI, unit/integration/E2E tests and local HTTPS setup documentation for iPhones.
 
-| Layer | Technology | Locked version |
-| --- | --- | --- |
-| Frontend | Next.js / React / TypeScript | 15.5.4 / 19.1.1 / 5.9.3 |
-| UI | Tailwind CSS / Lucide | 3.4.19 / 0.468.0 |
-| API | FastAPI / Uvicorn / Pydantic | 0.115.14 / 0.32.1 / 2.14.4 |
-| Vision | opencv-python-headless / NumPy | 4.14.0.94 / 2.5.5 |
-| Tooling | uv / pnpm / Node | 0.13.16 / 10 / 22+ |
-| Tests | pytest / Vitest / Playwright | 8.4.2 / 3.2.7 / 1.66.0 |
+## Screenshots
 
-Python 3.12+ is required by the API project metadata (the local environment used Python 3.15 for
-development; CI uses the runner's Python 3.12 with uv). Lockfiles `apps/api/uv.lock` and
-`apps/web/pnpm-lock.yaml` are committed.
+| Desktop | Mobile |
+| --- | --- |
+| ![Desktop](docs/screenshots/desktop.png) | ![Mobile](docs/screenshots/mobile.png) |
 
-## Quick start
+## Quick start (local, no paid services)
 
-### Option A — Docker Compose
+Prerequisites: Docker, **or** `uv`, pnpm and Node.js 22+ with Python 3.12+. No accounts or
+credentials are required.
+
+**Docker Compose:**
 
 ```bash
 docker compose up --build
 # open http://localhost:3000
 ```
 
-The API is not published to the host; only the web app listens on port 3000 and proxies
-`/api/v1/color/analyze` to `http://api:8000` inside the Compose network.
+Only the web app is published (port 3000); the API stays internal on the Compose network and
+is reached through the same-origin `/api/v1/color/analyze` proxy route in Next.js.
 
-### Option B — Native development
-
-Requirements: `uv`, `pnpm`, Node 22+, Python 3.12+.
+**Native development:**
 
 ```bash
 make install    # uv sync (apps/api) + pnpm install (apps/web)
 make dev        # API on 127.0.0.1:8000 + Next.js on http://localhost:3000
 ```
 
-If port 3000 is already in use: `make dev WEB_PORT=3001` (or run `uvicorn` and
-`API_ORIGIN=http://127.0.0.1:8000 pnpm dev --port 3001` separately). The API binds to loopback by
-default. `API_ORIGIN` is read server-side by the Next.js proxy route; browser code never hardcodes
-the API host.
+If port 3000 is already in use: `make dev WEB_PORT=3001`. Configuration lives in `.env.example`
+(`API_ORIGIN`, server-side, default `http://127.0.0.1:8000`; `WEB_PORT`, default `3000`).
+Browser code never hardcodes the API host.
 
-Environment variables are documented in `.env.example`:
+## How it works
 
-- `API_ORIGIN` — server-side FastAPI origin used by the Next route handler (default
-  `http://127.0.0.1:8000`; Compose sets `http://api:8000`).
-- `WEB_PORT` — port used by `make dev` for Next.js (default `3000`).
+1. The browser asks for the camera only after **Enable camera** is tapped
+   (`facingMode: environment` ideal, audio disabled) and waits for nonzero video dimensions.
+2. Every 200 ms it crops a centered square (12% of the smaller video dimension), downsamples to
+   at most 128×128 and encodes PNG — one request in flight, ticks dropped while busy.
+3. FastAPI validates format/dimensions/size, decodes with OpenCV, computes the robust median
+   color and heuristic quality flags, and returns HEX/RGB/HSL + `spatial_spread` (median CIE76 ΔE).
+4. The browser smooths numeric RGB locally (EMA `alpha = 0.35`), derives all display formats
+   consistently and ignores stale responses via session generation + `AbortController`.
 
-No secrets are required.
-
-## Quality checks and tests
-
-```bash
-make lint        # ruff check + ruff format --check + eslint
-make typecheck   # mypy --strict + tsc --noEmit
-make test        # pytest + Vitest
-make e2e         # builds web, starts API + web with Chromium fake camera, runs Playwright
-make check       # lint + typecheck + test + web build
-```
-
-Already run in this workspace:
-
-- `uv run pytest -q` — 24 passed.
-- `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy .` — clean.
-- `pnpm lint`, `pnpm typecheck` — clean.
-- `pnpm test` — 34 passed (6 files).
-- `pnpm build` — succeeded.
-- `pnpm test:e2e` — 6 passed (desktop and mobile Chromium viewports, fake camera plus synthetic
-  image upload fixture).
-- `docker compose build` — built both images; containers smoke-tested on an isolated Docker
-  network (`api` healthy; web `GET /` 200; proxied analyze returned `#3B82F6`).
-
-Not verified here: real iOS Safari and Android Chrome on physical devices, and LAN HTTPS with
-mkcert (instructions are in `docs/mobile-https.md`).
+The API is fully stateless and never stores frames. Pixels are treated as sRGB-like encoded values
+with D65 white point for Lab; no camera calibration is claimed.
 
 ## API
 
 `GET /healthz` → `{"status":"ok"}`
 
-`POST /api/v1/color/analyze` with multipart field `image` (PNG or JPEG, ≤ 256 KiB encoded,
-≤ 256×256 px, no animated PNG):
+`POST /api/v1/color/analyze` — multipart field `image` (PNG/JPEG, ≤ 256 KiB, ≤ 256×256 px,
+animated PNG rejected):
 
 ```bash
 curl -s -F "image=@tests/e2e/fixtures/blue-roi.png;type=image/png" \
@@ -117,72 +93,81 @@ curl -s -F "image=@tests/e2e/fixtures/blue-roi.png;type=image/png" \
 }
 ```
 
-- `spatial_spread` — median CIE76 ΔE (D65, sRGB) between each patch pixel and the median Lab
-  color; 0 for a uniform patch. Units are ΔE 1976.
-- `processing_ms` — server-side monotonic processing duration.
-- Errors use `{"error":{"code":"...","message":"..."}}` with 400/413/415/422/503 as appropriate
-  (details in `docs/architecture.md`). The API is stateless and stores no frames.
+Errors use safe JSON (`400/413/415/422/503`): `{"error":{"code":"...","message":"..."}}`.
+Limits, flags, concurrency and logging rules are documented in
+[`docs/architecture.md`](docs/architecture.md).
 
-## Measured performance
+## Quality and verification
 
-Local loopback measurement on an Apple M4 Pro, macOS 27.2.1, using a synthetic 128×128 PNG and
-40 requests after 5 warm-up requests (`httpx` client, same host, no camera capture):
-
-| Path | Samples | p50 | p95 |
-| --- | --- | --- | --- |
-| Direct FastAPI `POST /api/v1/color/analyze` | 40 | 2.05 ms | 2.48 ms |
-| Through Next.js `/api` proxy route | 40 | 3.34 ms | 4.50 ms |
-
-The p95 target of 250 ms for the HTTP analysis path is met locally. This measurement excludes
-browser camera capture, canvas cropping/PNG encoding, LAN latency and phone rendering; those were
-not benchmarked end-to-end. Live sampling is scheduled at 5 samples/s with at most one in flight.
-
-## Docs
-
-- [`docs/architecture.md`](docs/architecture.md) — decisions, data flow, limits, concurrency,
-  smoothing, coordinate mapping, quality thresholds.
-- [`docs/accuracy.md`](docs/accuracy.md) — what the color estimate means and lighting guidance.
-- [`docs/mobile-https.md`](docs/mobile-https.md) — trusted local HTTPS for phone testing with
-  mkcert + Caddy, phone CA trust (including iOS full trust), and CA removal.
-
-## Manual real-device checklist
-
-Not performed in this session (no physical iOS/Android hardware available):
-
-1. **ios Safari** and **Android Chrome**: open the LAN HTTPS URL, tap Enable camera, approve the
-   prompt, confirm the rear camera is preferred and the reticle matches the sampled patch.
-2. Point at a uniform surface; confirm live HEX/RGB/HSL updates and FREEZE/RESUME/COPY/STOP work.
-3. Compare the same object under daylight vs warm indoor light and note the difference. Move from
-   a red to a blue object and confirm the reading changes promptly without long blending.
-4. Deny permission, confirm recovery text and retry; revoke permission mid-session; test camera
-   busy/disconnect; rotate portrait/landscape; background and resume the tab; confirm tracks stop
-   on Stop camera (camera indicator turns off).
-5. Confirm Copy HEX works or falls back to selectable text; confirm image upload fallback works.
-6. Test over trusted LAN HTTPS with certificate SAN matching the LAN IP/hostname.
-7. Verify quality hints appear for dark, clipped/glare and mixed patches, and that white, black
-   and vivid uniform surfaces still produce valid readings.
-
-## Limitations
-
-- Camera RGB is device- and lighting-dependent; HEX is an estimate, not a certified material
-  measurement. No color management or calibration is applied in Phase 1.
-- This is local-first, not fully on-device: a phone browser sends cropped samples over the trusted
-  local network to the computer running FastAPI.
-- Phase 2/3 roadmap items (tap-to-sample, dominant palette, Delta E/reference calibration, PWA,
-  OpenCV.js/WebAssembly, WebSockets) are intentionally not implemented.
-
-## Repository layout
-
-```text
-apps/api/              FastAPI service + pure OpenCV/NumPy vision engine + pytest
-apps/web/              Next.js single-page app + /api proxy route + Vitest
-docs/                  architecture, accuracy, mobile HTTPS notes, screenshots
-tests/e2e/             Playwright desktop/mobile tests + synthetic fixture
-.github/workflows/     CI (api, web, e2e)
-compose.yaml           Docker Compose (web published, api internal)
-Makefile               install/dev/test/lint/typecheck/build/e2e/docker targets
+```bash
+make lint        # Ruff + ESLint
+make typecheck   # mypy strict + tsc
+make test        # pytest + Vitest
+make e2e         # builds web, starts API + web with fake camera, runs Playwright
+make check       # lint + typecheck + test + web build
 ```
+
+Verified locally (Apple M4 Pro, macOS 27.2.1):
+
+- Backend **24 pytest tests passed**; Ruff and mypy strict clean.
+- Frontend **34 Vitest tests passed** (6 files); ESLint, tsc and Next.js build clean.
+- Playwright **6 E2E tests passed** (desktop + mobile Chromium, fake camera flow and synthetic
+  image upload fallback).
+- Docker images built and containers smoke-tested on an isolated network: API healthy, web
+  `GET /` 200, proxied analyze returned `#3B82F6`.
+- Local HTTP performance with a synthetic 128×128 PNG (40 samples, excludes camera capture and
+  browser encoding): direct API **p50 2.05 ms / p95 2.48 ms**; through Next.js proxy
+  **p50 3.34 ms / p95 4.50 ms** — within the 250 ms p95 target for the HTTP path.
+- More docs: [`docs/architecture.md`](docs/architecture.md),
+  [`docs/accuracy.md`](docs/accuracy.md),
+  [`docs/mobile-https.md`](docs/mobile-https.md).
+
+Not verified in this environment: physical iOS Safari / Android Chrome devices and LAN HTTPS
+with mkcert (step-by-step instructions are in [`docs/mobile-https.md`](docs/mobile-https.md)).
+
+## Stack and locked versions
+
+| Layer | Technology | Version |
+| --- | --- | --- |
+| Frontend | Next.js / React / TypeScript | 15.5.4 / 19.1.1 / 5.9.3 |
+| UI | Tailwind CSS / Lucide | 3.4.19 / 0.468.0 |
+| API | FastAPI / Uvicorn / Pydantic | 0.115.14 / 0.32.1 / 2.14.4 |
+| Vision | opencv-python-headless / NumPy | 4.14.0.94 / 2.5.5 |
+| Tooling | uv / pnpm / Node | 0.13.16 / 10 / 22+ |
+| Tests | pytest / Vitest / Playwright | 8.4.2 / 3.2.7 / 1.66.0 |
+
+Lockfiles `apps/api/uv.lock` and `apps/web/pnpm-lock.yaml` are committed.
+
+## Real-device checklist (manual)
+
+1. Open the app on **iOS Safari** / **Android Chrome** over trusted LAN HTTPS (`docs/mobile-https.md`).
+2. Enable the camera, prefer the rear camera, confirm the reticle matches the sampled patch.
+3. Confirm live HEX/RGB/HSL, **Freeze color**, **Copy HEX**, **Resume** and **Stop camera**.
+4. Compare the same object under daylight vs warm light; move red → blue and confirm fast response.
+5. Test denied permission, busy/disconnected camera, rotation, background/resume and upload fallback.
+
+## Roadmap
+
+- [x] Phase 1 — Working local MVP: API + vision engine, camera preview/reticle, live swatch,
+      freeze/copy/resume/stop, quality hints, image upload fallback, Docker, CI and docs
+- [ ] Phase 2 — Tap-to-sample and dominant palette (3–5 swatches)
+- [ ] Phase 2 — Reference calibration and Delta E 2000 comparison
+- [ ] Phase 3 — PWA shell, optional fully on-device OpenCV.js mode, WebSocket stream if justified
+- [ ] Phase 3 — Export swatches as CSS variables/JSON/palette PNG
+
+## Privacy and cost
+
+Cropped samples are sent only to the analysis service running on your own computer; frames are
+never stored and no external analytics, cloud inference or paid services are used. The HEX value
+is an estimate from camera pixels — not a certified measurement of the physical material.
+Lighting, white balance, exposure, reflections and device processing change the result. Never
+commit TLS private keys or private photos.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Released under the [MIT License](LICENSE). Third-party dependencies retain their respective
+licenses.
+
+## Author
+
+[Jordão Victor Pinheiro](https://github.com/JordaoViktor) — Software Engineer.
