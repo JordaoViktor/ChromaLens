@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 test.describe("ChromaLens core flow", () => {
   test("enable camera -> swatch -> freeze -> copy -> resume -> stop", async ({ page }) => {
@@ -21,7 +22,7 @@ test.describe("ChromaLens core flow", () => {
           .getByTestId("color-swatch")
           .evaluate((element) => getComputedStyle(element).backgroundColor),
       )
-      .not.toBe("rgb(226, 232, 240)");
+      .not.toBe("rgb(15, 23, 42)");
 
     await page.getByRole("button", { name: "Freeze color" }).click();
     await expect(page.getByTestId("sampling-phase")).toHaveText("Frozen");
@@ -83,5 +84,64 @@ test.describe("ChromaLens image upload fallback", () => {
 
     await page.getByRole("button", { name: "Use camera instead" }).click();
     await expect(page.getByRole("button", { name: "Enable camera" })).toBeVisible();
+  });
+});
+
+test.describe("ChromaLens saved palette", () => {
+  test("saves, persists, exports, copies and removes colors", async ({ page }) => {
+    const fixture = __dirname + "/fixtures/blue-roi.png";
+    await page.goto("/");
+    await page.getByTestId("image-upload-input").setInputFiles(fixture);
+    await expect(page.getByTestId("hex-value")).toHaveText("#3B82F6");
+
+    await page.getByRole("button", { name: "Save color" }).click();
+    await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
+    await expect(page.getByText("Color saved to your palette.")).toBeVisible();
+
+    const card = page.locator('[data-testid="saved-color-card"][data-hex="#3B82F6"]');
+    await expect(card).toBeVisible();
+
+    const stored = await page.evaluate(() =>
+      localStorage.getItem("chromalens.saved-colors.v1"),
+    );
+    expect(stored).toContain("#3B82F6");
+    expect(stored).not.toContain("image");
+
+    const [jsonDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Export JSON" }).click(),
+    ]);
+    expect(jsonDownload.suggestedFilename()).toBe("chromalens-palette.json");
+    const jsonContent = await readFile(await jsonDownload.path(), "utf8");
+    expect(JSON.parse(jsonContent)).toEqual([
+      { hex: "#3B82F6", rgb: { r: 59, g: 130, b: 246 }, hsl: { h: 217, s: 91, l: 60 } },
+    ]);
+
+    const [cssDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Export CSS" }).click(),
+    ]);
+    expect(cssDownload.suggestedFilename()).toBe("chromalens-palette.css");
+    const cssContent = await readFile(await cssDownload.path(), "utf8");
+    expect(cssContent).toContain("--chromalens-color-1: #3B82F6;");
+
+    await page.reload();
+    await expect(card).toBeVisible();
+
+    await page.getByRole("button", { name: "Copy #3B82F6" }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("#3B82F6");
+
+    await page.getByRole("button", { name: "Remove #3B82F6" }).click();
+    await expect(card).toHaveCount(0);
+    await expect(page.getByText("No saved colors yet")).toBeVisible();
+
+    await page.getByTestId("image-upload-input").setInputFiles(fixture);
+    await expect(page.getByTestId("hex-value")).toHaveText("#3B82F6");
+    await page.getByRole("button", { name: "Save color" }).click();
+    await expect(card).toBeVisible();
+    await page.getByRole("button", { name: "Clear all" }).click();
+    await expect(card).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText("No saved colors yet")).toBeVisible();
   });
 });
