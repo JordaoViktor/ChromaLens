@@ -22,6 +22,7 @@ Implemented: explicit camera permission flow with rear-camera preference and swi
 preview with a reticle aligned to the actual sampled pixels, 5 samples/s ROI sampling, EMA
 smoothing with reset on large color transitions, quality heuristics (stable/mixed/too dark/
 clipped/glare/small sample), freeze/resume, copy HEX with fallback, image upload fallback,
+saved local palette (localStorage, copy/remove/clear, export JSON/CSS variables), dark glass UI,
 stateless FastAPI endpoint with strict validation and bounded concurrency, Docker Compose,
 CI, unit/integration/E2E tests and local HTTPS setup documentation for iPhones.
 
@@ -110,9 +111,9 @@ make check       # lint + typecheck + test + web build
 Verified locally (Apple M4 Pro, macOS 27.2.1):
 
 - Backend **24 pytest tests passed**; Ruff and mypy strict clean.
-- Frontend **34 Vitest tests passed** (6 files); ESLint, tsc and Next.js build clean.
-- Playwright **6 E2E tests passed** (desktop + mobile Chromium, fake camera flow and synthetic
-  image upload fallback).
+- Frontend **46 Vitest tests passed** (8 files); ESLint, tsc and Next.js build clean.
+- Playwright **8 E2E tests passed** (desktop + mobile Chromium, fake camera flow, synthetic
+  image upload fallback and saved palette persistence/export).
 - Docker images built and containers smoke-tested on an isolated network: API healthy, web
   `GET /` 200, proxied analyze returned `#3B82F6`.
 - Local HTTP performance with a synthetic 128×128 PNG (40 samples, excludes camera capture and
@@ -150,10 +151,17 @@ Lockfiles `apps/api/uv.lock` and `apps/web/pnpm-lock.yaml` are committed.
 
 - [x] Phase 1 — Working local MVP: API + vision engine, camera preview/reticle, live swatch,
       freeze/copy/resume/stop, quality hints, image upload fallback, Docker, CI and docs
-- [ ] Phase 2 — Tap-to-sample and dominant palette (3–5 swatches)
-- [ ] Phase 2 — Reference calibration and Delta E 2000 comparison
-- [ ] Phase 3 — PWA shell, optional fully on-device OpenCV.js mode, WebSocket stream if justified
-- [ ] Phase 3 — Export swatches as CSS variables/JSON/palette PNG
+- [x] Saved palette — localStorage color-only persistence, copy/remove/clear, export JSON and
+      CSS variables, dark glass UI
+- [ ] Phase 2 — Dominant palette: k-means/deterministic clustering in Lab, 3–5 swatches with
+      pixel percentages (separate from the center-patch reading)
+- [ ] Phase 2 — Tap-to-sample: select an arbitrary point on the preview with correct mapping
+- [ ] Phase 2 — Reference calibration and Delta E 2000 comparison (D65, gray-reference mode)
+- [ ] Phase 2 — Foreground selection (OpenCV GrabCut) with manual override and masked palette
+- [ ] Phase 3 — PWA shell (static assets only; camera still subject to platform permissions)
+- [ ] Phase 3 — Optional fully on-device OpenCV.js/WASM mode with parity tests
+- [ ] Phase 3 — FastAPI WebSocket stream if measured HTTP limitations justify it
+- [ ] Phase 3 — Palette PNG export (JSON and CSS exports are already implemented)
 
 ## Privacy and cost
 

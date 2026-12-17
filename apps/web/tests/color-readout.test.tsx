@@ -19,7 +19,16 @@ describe("ColorReadout", () => {
       configurable: true,
       value: { writeText },
     });
-    render(<ColorReadout result={result} stability="stable" phase="sampling" error={null} />);
+    render(
+      <ColorReadout
+        result={result}
+        stability="stable"
+        phase="sampling"
+        error={null}
+        saved={false}
+        onSave={() => {}}
+      />,
+    );
     expect(screen.getByTestId("hex-value").textContent).toBe("#3B82F6");
     expect(screen.getByTestId("rgb-value").textContent).toBe("59 130 246");
     expect(screen.getByTestId("hsl-value").textContent).toBe("217° 91% 60%");
@@ -34,7 +43,16 @@ describe("ColorReadout", () => {
       configurable: true,
       value: { writeText: vi.fn(async () => Promise.reject(new Error("denied"))) },
     });
-    render(<ColorReadout result={result} stability="stable" phase="sampling" error={null} />);
+    render(
+      <ColorReadout
+        result={result}
+        stability="stable"
+        phase="sampling"
+        error={null}
+        saved={false}
+        onSave={() => {}}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: /copy hex/i }));
     expect(
       await screen.findByText(/Clipboard unavailable/i),
@@ -48,11 +66,44 @@ describe("ColorReadout", () => {
         stability="unstable"
         phase="error"
         error="Backend offline"
+        saved={false}
+        onSave={() => {}}
       />,
     );
     expect(screen.getByText("Mixed sample")).toBeTruthy();
     expect(screen.getByText("Too dark")).toBeTruthy();
     expect(screen.getByText("Unstable")).toBeTruthy();
     expect(screen.getByText(/Backend offline/)).toBeTruthy();
+  });
+});
+
+describe("ColorReadout save action", () => {
+  it("saves the current color and shows saved state", () => {
+    const onSave = vi.fn();
+    const { rerender } = render(
+      <ColorReadout
+        result={result}
+        stability="stable"
+        phase="sampling"
+        error={null}
+        saved={false}
+        onSave={onSave}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save color" }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ColorReadout
+        result={result}
+        stability="stable"
+        phase="sampling"
+        error={null}
+        saved={true}
+        onSave={onSave}
+      />,
+    );
+    const savedButton = screen.getByRole("button", { name: "Saved" });
+    expect((savedButton as HTMLButtonElement).disabled).toBe(true);
   });
 });

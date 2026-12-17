@@ -23,7 +23,10 @@ interface ControlsProps {
 }
 
 const buttonBase =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40";
+
+const secondary =
+  "border border-white/10 bg-white/5 text-slate-100 hover:border-white/20 hover:bg-white/10";
 
 export function Controls({
   mode,
@@ -45,7 +48,7 @@ export function Controls({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-2.5">
         {mode === "camera" ? (
           <>
             {cameraReady ? (
@@ -54,11 +57,11 @@ export function Controls({
                   <button
                     type="button"
                     onClick={onSwitch}
-                    className={`${buttonBase} border border-slate-300 bg-white text-slate-800 hover:bg-slate-50`}
+                    className={`${buttonBase} ${secondary}`}
                   >
                     <SwitchCamera aria-hidden="true" className="h-4 w-4" />
                     Switch camera
-                    <span className="text-xs text-slate-500">
+                    <span className="text-xs text-slate-400">
                       ({facingMode === "environment" ? "rear" : "front"})
                     </span>
                   </button>
@@ -66,7 +69,7 @@ export function Controls({
                 <button
                   type="button"
                   onClick={onStop}
-                  className={`${buttonBase} border border-slate-300 bg-white text-slate-800 hover:bg-slate-50`}
+                  className={`${buttonBase} ${secondary}`}
                 >
                   <Square aria-hidden="true" className="h-4 w-4" />
                   Stop camera
@@ -75,11 +78,7 @@ export function Controls({
             ) : null}
           </>
         ) : (
-          <button
-            type="button"
-            onClick={onUseCamera}
-            className={`${buttonBase} border border-slate-300 bg-white text-slate-800 hover:bg-slate-50`}
-          >
+          <button type="button" onClick={onUseCamera} className={`${buttonBase} ${secondary}`}>
             <Camera aria-hidden="true" className="h-4 w-4" />
             Use camera instead
           </button>
@@ -91,8 +90,8 @@ export function Controls({
           disabled={!frozen && !hasResult}
           className={`${buttonBase} ${
             frozen
-              ? "bg-blue-600 text-white hover:bg-blue-500"
-              : "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+              ? "bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-lg shadow-sky-950/50 hover:from-sky-400 hover:to-indigo-400"
+              : secondary
           }`}
         >
           {frozen ? (
@@ -121,7 +120,7 @@ export function Controls({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading || requesting}
-              className={`${buttonBase} border border-slate-300 bg-white text-slate-800 hover:bg-slate-50`}
+              className={`${buttonBase} ${secondary}`}
             >
               <ImageUp aria-hidden="true" className="h-4 w-4" />
               {uploading ? "Loading image…" : "Use an image"}

@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, ImageOff, Play, RefreshCw } from "lucide-react";
+import { Camera, ImageOff, Play, RefreshCw, ScanLine } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { CameraError, CameraStatus } from "@/hooks/use-camera";
@@ -88,7 +88,13 @@ export function CameraPreview({
   }, [mode, upload, videoSize]);
 
   const contentRect = useMemo(
-    () => computeContainedRect(containerSize.width, containerSize.height, mediaSize.width, mediaSize.height),
+    () =>
+      computeContainedRect(
+        containerSize.width,
+        containerSize.height,
+        mediaSize.width,
+        mediaSize.height,
+      ),
     [containerSize, mediaSize],
   );
   const roiRect = useMemo(
@@ -96,7 +102,8 @@ export function CameraPreview({
     [contentRect, mediaSize],
   );
 
-  const showMedia = mode === "image" ? Boolean(upload) : cameraStatus === "ready" && mediaSize.width > 0;
+  const showMedia =
+    mode === "image" ? Boolean(upload) : cameraStatus === "ready" && mediaSize.width > 0;
   const showPlaceholder = !showMedia;
 
   let placeholderTitle = "Point your camera at a surface";
@@ -106,7 +113,8 @@ export function CameraPreview({
 
   if (mode === "camera" && cameraStatus === "requesting") {
     placeholderTitle = "Waiting for camera permission";
-    placeholderBody = "Approve the browser prompt to start the preview. Microphone access is never requested.";
+    placeholderBody =
+      "Approve the browser prompt to start the preview. Microphone access is never requested.";
     placeholderButton = null;
   } else if (mode === "camera" && cameraStatus === "error" && cameraError) {
     placeholderTitle = "Camera unavailable";
@@ -130,7 +138,7 @@ export function CameraPreview({
   return (
     <div
       ref={containerRef}
-      className="relative aspect-video w-full overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 shadow-sm md:aspect-[4/3]"
+      className="relative aspect-video w-full overflow-hidden rounded-3xl border border-white/10 bg-slate-950/80 shadow-2xl shadow-black/40 ring-1 ring-inset ring-white/5 sm:aspect-[4/3]"
       data-testid="preview"
     >
       <video
@@ -161,34 +169,42 @@ export function CameraPreview({
               top: `${contentRect.top}px`,
               width: `${contentRect.width}px`,
               height: `${contentRect.height}px`,
-              boxShadow: "0 0 0 9999px rgba(15, 23, 42, 0.42)",
+              boxShadow: "0 0 0 9999px rgba(2, 6, 23, 0.5)",
             }}
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute rounded-sm border-2 border-white"
+            className="pointer-events-none absolute rounded-lg border-2 border-white shadow-[0_0_0_1px_rgba(2,6,23,0.75),0_0_28px_rgba(255,255,255,0.28)]"
             style={{
               left: `${roiRect.left}px`,
               top: `${roiRect.top}px`,
               width: `${roiRect.width}px`,
               height: `${roiRect.height}px`,
-              boxShadow: "0 0 0 1px rgba(15, 23, 42, 0.7)",
             }}
             data-testid="reticle"
           >
-            <span className="absolute left-1/2 top-1/2 h-px w-2 -translate-x-1/2 -translate-y-1/2 bg-white/80" />
-            <span className="absolute left-1/2 top-1/2 h-2 w-px -translate-x-1/2 -translate-y-1/2 bg-white/80" />
+            <span className="absolute left-1/2 top-1/2 h-px w-2.5 -translate-x-1/2 -translate-y-1/2 bg-white/90" />
+            <span className="absolute left-1/2 top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2 bg-white/90" />
+            <span className="absolute -left-px -top-px h-2.5 w-2.5 rounded-tl border-l-2 border-t-2 border-white" />
+            <span className="absolute -right-px -top-px h-2.5 w-2.5 rounded-tr border-r-2 border-t-2 border-white" />
+            <span className="absolute -bottom-px -left-px h-2.5 w-2.5 rounded-bl border-b-2 border-l-2 border-white" />
+            <span className="absolute -bottom-px -right-px h-2.5 w-2.5 rounded-br border-b-2 border-r-2 border-white" />
           </div>
-          <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-slate-950/75 px-2.5 py-1 text-xs font-medium text-white">
+          <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-slate-950/70 px-2.5 py-1 text-xs font-medium text-white backdrop-blur">
             <span
               aria-hidden="true"
               className={`h-1.5 w-1.5 rounded-full ${
-                phase === "frozen" ? "bg-sky-300" : phase === "error" ? "bg-amber-300" : "bg-emerald-400"
+                phase === "frozen"
+                  ? "bg-sky-300"
+                  : phase === "error"
+                    ? "bg-amber-300"
+                    : "bg-emerald-400"
               }`}
             />
             {badge}
           </span>
-          <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-slate-950/70 px-2.5 py-1 text-xs text-slate-100">
+          <span className="absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/10 bg-slate-950/70 px-2.5 py-1 text-xs text-slate-100 backdrop-blur">
+            <ScanLine aria-hidden="true" className="h-3.5 w-3.5" />
             Sampling the center square
           </span>
         </>
@@ -196,7 +212,7 @@ export function CameraPreview({
 
       {showPlaceholder ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-800 text-slate-200">
+          <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-500/25 via-indigo-500/20 to-fuchsia-500/25 text-sky-200 ring-1 ring-white/10">
             {cameraStatus === "error" ? (
               <ImageOff aria-hidden="true" className="h-6 w-6" />
             ) : cameraStatus === "requesting" ? (
@@ -214,7 +230,7 @@ export function CameraPreview({
               type="button"
               onClick={onEnable}
               disabled={cameraStatus === "requesting"}
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-sky-950/50 transition hover:from-sky-400 hover:to-indigo-400 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Play aria-hidden="true" className="h-4 w-4" />
               {placeholderButton}

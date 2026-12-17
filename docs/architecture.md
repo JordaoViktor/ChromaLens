@@ -92,3 +92,7 @@ color. These flags are heuristic warnings and do not reject valid white, black o
   never re-prompted automatically.
 - Sampling aborts in-flight requests when the tab is hidden and resumes when visible. The last
   valid reading is kept and labeled stale on errors.
+- Saved colors are persisted in `localStorage` under `chromalens.saved-colors.v1` as color values
+  only (HEX, RGB, HSL, timestamp; max 24, deduplicated by HEX). No image data is stored. Entries
+  are validated on load, deletions/clear update storage immediately, and exports produce JSON or
+  CSS custom properties from the in-memory palette.
