@@ -237,6 +237,16 @@ export function ColorReadout({
             </li>
           ) : null}
         </ul>
+        {result?.nearest_named_color ? (
+          <p className="text-xs text-slate-300">
+            Closest local color name:{" "}
+            <span className="font-medium text-white">{result.nearest_named_color.name}</span>{" "}
+            <span className="font-mono text-slate-400">
+              ({result.nearest_named_color.hex} · ΔE{" "}
+              {result.nearest_named_color.delta_e_2000.toFixed(2)})
+            </span>
+          </p>
+        ) : null}
         {result ? (
           <p className="text-xs text-slate-400">
             {result.quality.sample_pixels} pixels · spread {result.quality.spatial_spread} ΔE ·

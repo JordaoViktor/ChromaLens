@@ -1,18 +1,44 @@
 "use client";
 
 import { Aperture, ExternalLink, Github, ShieldCheck, Sparkles } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { CameraPreview } from "@/components/camera-preview";
 import { ColorReadout } from "@/components/color-readout";
 import { Controls } from "@/components/controls";
+import { DominantPalette } from "@/components/dominant-palette";
+import { ReferenceTools } from "@/components/reference-tools";
 import { SavedPalette } from "@/components/saved-palette";
 import { useCamera } from "@/hooks/use-camera";
 import { useColorSampler } from "@/hooks/use-color-sampler";
+import { usePaletteAnalyzer } from "@/hooks/use-palette-analyzer";
 import { useSavedColors } from "@/hooks/use-saved-colors";
-import { captureRoiBlob, loadOrientedImage, type UploadedImage } from "@/lib/roi";
+import {
+  applyWhiteBalanceToResult,
+  loadGrayReference,
+  persistGrayReference,
+  rgbToHex,
+  type AnalysisResult,
+  type GrayReference,
+} from "@/lib/color";
+import {
+  captureFrameBlob,
+  captureRoiBlob,
+  loadOrientedImage,
+  type NormalizedPoint,
+  type NormalizedRect,
+  type UploadedImage,
+} from "@/lib/roi";
 
 const REPO_URL = "https://github.com/JordaoViktor/ChromaLens";
+
+function getLocalStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 export default function HomePage() {
   const camera = useCamera();
@@ -21,30 +47,77 @@ export default function HomePage() {
   const [upload, setUpload] = useState<UploadedImage | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [sampleMode, setSampleMode] = useState<"center" | "tap">("center");
+  const [tapPoint, setTapPoint] = useState<NormalizedPoint | null>(null);
+  const [reference, setReference] = useState<GrayReference | null>(null);
+  const [pinned, setPinned] = useState<AnalysisResult | null>(null);
+  const [paletteK, setPaletteK] = useState(3);
+  const [selectingForeground, setSelectingForeground] = useState(false);
+  const [foregroundRect, setForegroundRect] = useState<NormalizedRect | null>(null);
   const uploadRef = useRef<UploadedImage | null>(null);
   uploadRef.current = upload;
 
   const { videoRef } = camera;
 
   const capture = useCallback(async (): Promise<Blob | null> => {
+    const point = sampleMode === "tap" ? tapPoint : null;
     if (mode === "image") {
       if (!upload) return null;
-      return captureRoiBlob(upload.source);
+      return captureRoiBlob(upload.source, point);
     }
     const video = videoRef.current;
     if (!video) return null;
-    return captureRoiBlob(video);
-  }, [mode, upload, videoRef]);
+    return captureRoiBlob(video, point);
+  }, [mode, sampleMode, tapPoint, upload, videoRef]);
 
   const active = mode === "image" ? Boolean(upload) : camera.status === "ready";
-  const sessionKey =
+  const sourceKey =
     mode === "image" ? `image:${upload?.url ?? "none"}` : `camera:${camera.sessionId}`;
+  const pointKey =
+    sampleMode === "tap" && tapPoint
+      ? `${tapPoint.x.toFixed(4)},${tapPoint.y.toFixed(4)}`
+      : "center";
+  const sessionKey = `${sourceKey}:${pointKey}`;
 
   const sampler = useColorSampler({ capture, active, sessionKey });
-  const currentHex = sampler.result?.hex ?? null;
+  const displayedResult = useMemo(
+    () =>
+      sampler.result ? applyWhiteBalanceToResult(sampler.result, reference) : null,
+    [sampler.result, reference],
+  );
+  const currentHex = displayedResult?.hex ?? null;
   const isSaved = currentHex
     ? savedColors.colors.some((entry) => entry.hex === currentHex)
     : false;
+  const savedHexes = useMemo(
+    () => new Set(savedColors.colors.map((entry) => entry.hex)),
+    [savedColors.colors],
+  );
+
+  const captureFrame = useCallback(async (): Promise<Blob | null> => {
+    if (mode === "image") {
+      if (!upload) return null;
+      return captureFrameBlob(upload.source);
+    }
+    const video = videoRef.current;
+    if (!video) return null;
+    return captureFrameBlob(video);
+  }, [mode, upload, videoRef]);
+
+  const palette = usePaletteAnalyzer({
+    captureFrame,
+    sessionKey: sourceKey,
+  });
+
+  useEffect(() => {
+    setReference(loadGrayReference(getLocalStorage()));
+  }, []);
+
+  useEffect(() => {
+    setTapPoint(null);
+    setSelectingForeground(false);
+    setForegroundRect(null);
+  }, [sourceKey]);
 
   useEffect(() => {
     return () => {
@@ -92,9 +165,72 @@ export default function HomePage() {
   }, []);
 
   const handleSave = useCallback(() => {
-    if (!sampler.result) return;
-    savedColors.save(sampler.result);
-  }, [savedColors, sampler.result]);
+    if (!displayedResult) return;
+    savedColors.save(displayedResult);
+  }, [displayedResult, savedColors]);
+
+  const handleSampleModeChange = useCallback((nextMode: "center" | "tap") => {
+    setSampleMode(nextMode);
+    if (nextMode === "center") setTapPoint(null);
+  }, []);
+
+  const handlePickPoint = useCallback((point: NormalizedPoint) => {
+    setTapPoint(point);
+  }, []);
+
+  const handleSetReference = useCallback(() => {
+    const source = sampler.rawResult ?? sampler.result;
+    if (!source) return;
+    const next: GrayReference = {
+      hex: rgbToHex(source.rgb),
+      rgb: { ...source.rgb },
+    };
+    setReference(next);
+    persistGrayReference(getLocalStorage(), next);
+  }, [sampler.rawResult, sampler.result]);
+
+  const handleClearReference = useCallback(() => {
+    setReference(null);
+    persistGrayReference(getLocalStorage(), null);
+  }, []);
+
+  const handlePin = useCallback(() => {
+    if (displayedResult) setPinned(displayedResult);
+  }, [displayedResult]);
+
+  const handleToggleSelecting = useCallback(() => {
+    setSelectingForeground((value) => !value);
+  }, []);
+
+  const handleSelectionChange = useCallback((rect: NormalizedRect | null) => {
+    setForegroundRect(rect);
+    setSelectingForeground(false);
+  }, []);
+
+  const handleClearSelection = useCallback(() => {
+    setForegroundRect(null);
+    setSelectingForeground(false);
+  }, []);
+
+  const handleExtractPalette = useCallback(() => {
+    void palette.analyze({ k: paletteK });
+  }, [palette, paletteK]);
+
+  const handleExtractForeground = useCallback(() => {
+    if (!foregroundRect) return;
+    void palette.analyze({ k: paletteK, foreground: true, rect: foregroundRect });
+  }, [foregroundRect, palette, paletteK]);
+
+  const handleSavePaletteColor = useCallback(
+    (color: {
+      hex: string;
+      rgb: { r: number; g: number; b: number };
+      hsl: { h: number; s: number; l: number };
+    }) => {
+      savedColors.save(color);
+    },
+    [savedColors],
+  );
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-[#050816] text-slate-100">
@@ -148,11 +284,11 @@ export default function HomePage() {
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:items-start">
             <div className="flex flex-col gap-4">
               <div className="relative">
-                {sampler.result ? (
+                {displayedResult ? (
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute -inset-3 rounded-[2rem] opacity-25 blur-3xl transition-colors duration-500"
-                    style={{ backgroundColor: sampler.result.hex }}
+                    style={{ backgroundColor: displayedResult.hex }}
                   />
                 ) : null}
                 <div className="relative">
@@ -164,6 +300,12 @@ export default function HomePage() {
                     cameraError={camera.error}
                     phase={sampler.phase}
                     onEnable={handleEnable}
+                    samplePoint={sampleMode === "tap" ? tapPoint : null}
+                    tapMode={sampleMode === "tap"}
+                    onPickPoint={handlePickPoint}
+                    selectingRect={selectingForeground}
+                    selectionRect={foregroundRect}
+                    onSelectionChange={handleSelectionChange}
                   />
                 </div>
               </div>
@@ -182,8 +324,10 @@ export default function HomePage() {
                 canSwitch={camera.canSwitch}
                 facingMode={camera.facingMode}
                 frozen={sampler.frozen}
-                hasResult={Boolean(sampler.result)}
+                hasResult={Boolean(displayedResult)}
                 uploading={uploading}
+                sampleMode={sampleMode}
+                onSampleModeChange={handleSampleModeChange}
                 onSwitch={() => void camera.switchCamera()}
                 onStop={camera.stop}
                 onFreeze={sampler.freeze}
@@ -193,15 +337,43 @@ export default function HomePage() {
               />
             </div>
 
-            <ColorReadout
-              result={sampler.result}
-              stability={sampler.stability}
-              phase={sampler.phase}
-              error={sampler.error}
-              saved={isSaved}
-              onSave={handleSave}
-            />
+            <div className="flex flex-col gap-5">
+              <ColorReadout
+                result={displayedResult}
+                stability={sampler.stability}
+                phase={sampler.phase}
+                error={sampler.error}
+                saved={isSaved}
+                onSave={handleSave}
+              />
+              <ReferenceTools
+                result={displayedResult}
+                reference={reference}
+                onSetReference={handleSetReference}
+                onClearReference={handleClearReference}
+                pinned={pinned}
+                onPin={handlePin}
+                onClearPin={() => setPinned(null)}
+              />
+            </div>
           </div>
+
+          <DominantPalette
+            active={active}
+            result={palette.result}
+            loading={palette.loading}
+            error={palette.error}
+            k={paletteK}
+            onKChange={setPaletteK}
+            onAnalyze={handleExtractPalette}
+            selecting={selectingForeground}
+            onToggleSelecting={handleToggleSelecting}
+            selectionRect={foregroundRect}
+            onClearSelection={handleClearSelection}
+            onExtractForeground={handleExtractForeground}
+            savedHexes={savedHexes}
+            onSaveColor={handleSavePaletteColor}
+          />
 
           <SavedPalette
             colors={savedColors.colors}
@@ -234,9 +406,9 @@ export default function HomePage() {
               </h2>
               <p>
                 Cropped samples are sent only to your own analysis service and are never stored.
-                Saved colors live in this browser&apos;s localStorage as color values only — never
-                photos — and can be exported as JSON or CSS variables. Camera access and clipboard
-                copy require a secure context (HTTPS or localhost).
+                Saved colors and the gray reference live in this browser&apos;s localStorage as
+                color values only — never photos — and can be exported as JSON or CSS variables.
+                Camera access and clipboard copy require a secure context (HTTPS or localhost).
               </p>
             </div>
           </section>

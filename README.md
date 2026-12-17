@@ -19,12 +19,15 @@ analyze a small center patch; Next.js provides the single-page interface. No pai
 service, account, database or AI model is required.
 
 Implemented: explicit camera permission flow with rear-camera preference and switching, live
-preview with a reticle aligned to the actual sampled pixels, 5 samples/s ROI sampling, EMA
-smoothing with reset on large color transitions, quality heuristics (stable/mixed/too dark/
-clipped/glare/small sample), freeze/resume, copy HEX with fallback, image upload fallback,
-saved local palette (localStorage, copy/remove/clear, export JSON/CSS variables), dark glass UI,
-stateless FastAPI endpoint with strict validation and bounded concurrency, Docker Compose,
-CI, unit/integration/E2E tests and local HTTPS setup documentation for iPhones.
+preview with a reticle aligned to the actual sampled pixels, **tap-to-sample** with correct
+coordinate mapping, 5 samples/s ROI sampling, EMA smoothing with reset on large color transitions,
+quality heuristics (stable/mixed/too dark/clipped/glare/small sample), freeze/resume, copy HEX
+with fallback, image upload fallback, **dominant palette** (deterministic Lab k-means, 3–5 colors
+with percentages), **GrabCut foreground selection** from a drag rectangle, **gray-reference white
+balance**, **CIEDE2000 pinned comparison**, nearest local named color, saved local palette
+(localStorage, copy/remove/clear, export JSON/CSS variables), dark glass UI, stateless FastAPI
+endpoints with strict validation and bounded concurrency, Docker Compose, CI,
+unit/integration/E2E tests and local HTTPS setup documentation for iPhones.
 
 ## Screenshots
 
@@ -62,12 +65,21 @@ Browser code never hardcodes the API host.
 
 1. The browser asks for the camera only after **Enable camera** is tapped
    (`facingMode: environment` ideal, audio disabled) and waits for nonzero video dimensions.
-2. Every 200 ms it crops a centered square (12% of the smaller video dimension), downsamples to
-   at most 128×128 and encodes PNG — one request in flight, ticks dropped while busy.
+2. Every 200 ms it crops a 12% square at the center reticle — or at the tapped point in
+   **Tap to sample** mode — downsamples to at most 128×128 and encodes PNG. One request is in
+   flight at a time; ticks are dropped while busy.
 3. FastAPI validates format/dimensions/size, decodes with OpenCV, computes the robust median
-   color and heuristic quality flags, and returns HEX/RGB/HSL + `spatial_spread` (median CIE76 ΔE).
+   color, heuristic quality flags and nearest local named color, and returns HEX/RGB/HSL +
+   `spatial_spread` (median CIE76 ΔE).
 4. The browser smooths numeric RGB locally (EMA `alpha = 0.35`), derives all display formats
    consistently and ignores stale responses via session generation + `AbortController`.
+5. **Dominant palette** sends a bounded 256 px JPEG of the whole frame to
+   `POST /api/v1/color/palette`; deterministic Lab k-means returns up to k=3–5 swatches with pixel
+   percentages. A dragged preview rectangle enables OpenCV GrabCut so only masked pixels are
+   clustered.
+6. **Gray reference** neutralizes color cast by scaling channels so the sampled reference maps to
+   its own mean grey (heuristic white balance, not a calibrated profile). **Pinned comparison**
+   computes CIEDE2000 in the browser; the API uses the same formula for the nearest named color.
 
 The API is fully stateless and never stores frames. Pixels are treated as sRGB-like encoded values
 with D65 white point for Lab; no camera calibration is claimed.
@@ -90,12 +102,25 @@ curl -s -F "image=@tests/e2e/fixtures/blue-roi.png;type=image/png" \
   "rgb": { "r": 59, "g": 130, "b": 246 },
   "hsl": { "h": 217, "s": 91, "l": 60 },
   "quality": { "flags": [], "sample_pixels": 144, "spatial_spread": 0.0 },
-  "processing_ms": 2.05
+  "nearest_named_color": { "name": "dodgerblue", "hex": "#1E90FF", "delta_e_2000": 5.69 },
+  "processing_ms": 2.87
 }
 ```
 
+`POST /api/v1/color/palette` — multipart field `image` (PNG/JPEG frame, ≤ 256 KiB, ≤ 256×256 px)
+plus optional `k` (3–5, default 3), `foreground=true` and normalized `rect=x,y,w,h`:
+
+```bash
+curl -s -F "image=@tests/e2e/fixtures/three-bands.png;type=image/png" \
+  -F "k=3" http://127.0.0.1:8000/api/v1/color/palette
+```
+
+Returns `colors` (HEX/RGB/HSL, percentage, nearest named color), `sample_pixels`,
+`used_foreground_mask`, `foreground_pixels` and `processing_ms`. Named colors are a small curated
+local CSS subset for approximate naming — not Pantone or paint equivalents.
+
 Errors use safe JSON (`400/413/415/422/503`): `{"error":{"code":"...","message":"..."}}`.
-Limits, flags, concurrency and logging rules are documented in
+Limits, flags, concurrency, GrabCut and logging rules are documented in
 [`docs/architecture.md`](docs/architecture.md).
 
 ## Quality and verification
@@ -110,15 +135,18 @@ make check       # lint + typecheck + test + web build
 
 Verified locally (Apple M4 Pro, macOS 27.2.1):
 
-- Backend **24 pytest tests passed**; Ruff and mypy strict clean.
-- Frontend **46 Vitest tests passed** (8 files); ESLint, tsc and Next.js build clean.
-- Playwright **8 E2E tests passed** (desktop + mobile Chromium, fake camera flow, synthetic
-  image upload fallback and saved palette persistence/export).
+- Backend **37 pytest tests passed**; Ruff and mypy strict clean.
+- Frontend **66 Vitest tests passed** (10 files); ESLint, tsc and Next.js build clean.
+- Playwright **14 E2E tests passed** (desktop + mobile Chromium): fake camera flow, image upload,
+  saved palette persistence/export, tap-to-sample mapping + pinned ΔE, dominant palette +
+  GrabCut foreground selection and gray-reference calibration.
 - Docker images built and containers smoke-tested on an isolated network: API healthy, web
   `GET /` 200, proxied analyze returned `#3B82F6`.
-- Local HTTP performance with a synthetic 128×128 PNG (40 samples, excludes camera capture and
-  browser encoding): direct API **p50 2.05 ms / p95 2.48 ms**; through Next.js proxy
-  **p50 3.34 ms / p95 4.50 ms** — within the 250 ms p95 target for the HTTP path.
+- Local HTTP performance on loopback (excludes camera capture and browser encoding):
+  analyze with a synthetic 128×128 PNG (40 samples) — direct API **p50 2.87 ms / p95 3.09 ms**,
+  through Next.js proxy **p50 4.30 ms / p95 5.36 ms**; palette with a 180×90 JPEG, k=3
+  (25 samples) — direct **p50 8.07 ms / p95 8.21 ms**, through proxy **p50 9.26 ms / p95 9.70 ms**.
+  Both are well within the 250 ms p95 target for the HTTP path.
 - More docs: [`docs/architecture.md`](docs/architecture.md),
   [`docs/accuracy.md`](docs/accuracy.md),
   [`docs/mobile-https.md`](docs/mobile-https.md).
@@ -153,11 +181,11 @@ Lockfiles `apps/api/uv.lock` and `apps/web/pnpm-lock.yaml` are committed.
       freeze/copy/resume/stop, quality hints, image upload fallback, Docker, CI and docs
 - [x] Saved palette — localStorage color-only persistence, copy/remove/clear, export JSON and
       CSS variables, dark glass UI
-- [ ] Phase 2 — Dominant palette: k-means/deterministic clustering in Lab, 3–5 swatches with
-      pixel percentages (separate from the center-patch reading)
-- [ ] Phase 2 — Tap-to-sample: select an arbitrary point on the preview with correct mapping
-- [ ] Phase 2 — Reference calibration and Delta E 2000 comparison (D65, gray-reference mode)
-- [ ] Phase 2 — Foreground selection (OpenCV GrabCut) with manual override and masked palette
+- [x] Phase 2 — Dominant palette: deterministic Lab k-means, 3–5 swatches with pixel percentages
+      (separate from the center-patch reading), nearest local named color
+- [x] Phase 2 — Tap-to-sample: select an arbitrary point on the preview with correct mapping
+- [x] Phase 2 — Gray-reference white balance and CIEDE2000 pinned comparison (D65)
+- [x] Phase 2 — Foreground selection (OpenCV GrabCut from a user rectangle) and masked palette
 - [ ] Phase 3 — PWA shell (static assets only; camera still subject to platform permissions)
 - [ ] Phase 3 — Optional fully on-device OpenCV.js/WASM mode with parity tests
 - [ ] Phase 3 — FastAPI WebSocket stream if measured HTTP limitations justify it

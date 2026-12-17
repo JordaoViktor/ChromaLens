@@ -71,6 +71,29 @@ count, flag count and error category; image bytes and request bodies are never l
 endpoint runs in FastAPI's threadpool with a bounded semaphore around CPU work. No frame is
 persisted, cached or written to disk.
 
+## Phase 2 additions
+
+- **Tap-to-sample**: the preview maps client coordinates into contained-media normalized
+  coordinates, the crop is centered on the tapped point (clamped at edges), and the reticle is
+  repositioned with the same crop function used for canvas capture. Changing point or mode starts
+  a new sampler session.
+- **Dominant palette** (`POST /api/v1/color/palette`): the browser sends a bounded 256 px JPEG of
+  the full frame. The API validates it with the same decode limits, deterministically subsamples
+  at most 8192 pixels, runs fixed-seed k-means++ in CIE L*a*b* (up to 15 iterations), uses
+  per-channel median RGB representatives and returns up to 3–5 colors sorted by percentage.
+  Fewer unique colors return fewer entries. Identical inputs yield identical palettes.
+- **Foreground selection**: a dragged preview rectangle becomes a normalized `rect=x,y,w,h`.
+  The API seeds OpenCV GrabCut (`GC_INIT_WITH_RECT`, fixed RNG seed); the palette is computed only
+  on mask pixels. Full-frame rectangles and GrabCut failures fall back to the rectangle region.
+  The user can clear and redraw the rectangle; no automatic object recognition is claimed.
+- **Nearest named color**: `delta_e_2000` (Sharma et al., kL=kC=kH=1) compares Lab (D65, sRGB)
+  against a curated local CSS named-color subset (40+ names). It is an approximate label.
+- **Gray reference**: stored in localStorage (`chromalens.gray-reference.v1`) as color values
+  only. Channel scales are `mean(reference) / channel`, clamped to 0.25–4 and ignored when any
+  reference channel is below 8. This is heuristic white balance, not a device profile.
+- **Pinned comparison**: the browser computes the same CIEDE2000 formula on the pinned and live
+  RGB values (both implementations are tested against Sharma reference vectors).
+
 ## Quality heuristics
 
 Defined in `apps/api/src/chromalens/vision/quality.py`:

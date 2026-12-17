@@ -7,14 +7,15 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import FastAPI, File, Request, UploadFile
+from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from chromalens import __version__
-from chromalens.schemas import AnalyzeResponse, ErrorBody, ErrorResponse
+from chromalens.schemas import AnalyzeResponse, ErrorBody, ErrorResponse, PaletteResponse
 from chromalens.vision.analyze import analyze_image_bytes
 from chromalens.vision.decode import MAX_ENCODED_BYTES, ImageInputError
+from chromalens.vision.palette_analyze import analyze_palette_bytes
 
 logger = logging.getLogger("chromalens")
 
@@ -55,6 +56,23 @@ async def validation_exception_handler(_: Request, __: RequestValidationError) -
     return _error_response(422, "invalid_request", "Request validation failed.")
 
 
+def _parse_rect(raw: str) -> tuple[float, float, float, float]:
+    parts = [part.strip() for part in raw.split(",")]
+    if len(parts) != 4:
+        raise ValueError("rect must contain four comma-separated numbers")
+    try:
+        x, y, width, height = (float(part) for part in parts)
+    except ValueError as exc:
+        raise ValueError("rect must contain four numbers") from exc
+    if not all(0.0 <= value <= 1.0 for value in (x, y, width, height)):
+        raise ValueError("rect values must be normalized between 0 and 1")
+    if width <= 0.0 or height <= 0.0:
+        raise ValueError("rect width and height must be positive")
+    if x + width > 1.0001 or y + height > 1.0001:
+        raise ValueError("rect must stay inside the image bounds")
+    return x, y, min(width, 1.0 - x), min(height, 1.0 - y)
+
+
 @app.get("/healthz")
 def healthz() -> dict[str, str]:
     return {"status": "ok"}
@@ -88,5 +106,64 @@ def analyze_color(
     except Exception:
         logger.exception("analyze status=500 error=internal")
         return _error_response(500, "internal_error", "Unexpected analysis error.")
+    finally:
+        _analysis_slots.release()
+
+
+@app.post("/api/v1/color/palette", response_model=PaletteResponse)
+def analyze_palette(
+    request: Request,
+    image: Annotated[UploadFile, File()],
+    k: Annotated[int, Form()] = 3,
+    foreground: Annotated[bool, Form()] = False,
+    rect: Annotated[str | None, Form()] = None,
+) -> PaletteResponse | JSONResponse:
+    if k < 3 or k > 5:
+        return _error_response(422, "invalid_k", "k must be between 3 and 5.")
+    parsed_rect: tuple[float, float, float, float] | None = None
+    if rect is not None and rect.strip():
+        try:
+            parsed_rect = _parse_rect(rect)
+        except ValueError as exc:
+            return _error_response(422, "invalid_rect", str(exc))
+    if foreground and parsed_rect is None:
+        return _error_response(
+            422, "invalid_rect", "Foreground analysis requires a selection rectangle."
+        )
+
+    start_time = time.perf_counter()
+    if not _analysis_slots.acquire(blocking=False):
+        logger.warning("palette rejected: overload")
+        return _error_response(503, "overloaded", "Server is busy, try again shortly.")
+
+    try:
+        data = image.file.read(MAX_ENCODED_BYTES + 1)
+        if len(data) > MAX_ENCODED_BYTES:
+            raise ImageInputError(413, "image_too_large", "Image exceeds the 256 KiB limit.")
+        result = analyze_palette_bytes(
+            data,
+            image.content_type,
+            k=k,
+            foreground=foreground,
+            rect=parsed_rect,
+        )
+        elapsed_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
+        logger.info(
+            "palette status=200 elapsed_ms=%.2f colors=%d foreground=%s sample_pixels=%d",
+            elapsed_ms,
+            len(result.colors),
+            result.used_foreground_mask,
+            result.sample_pixels,
+        )
+        return result
+    except ImageInputError as exc:
+        logger.info("palette status=%d error=%s", exc.status_code, exc.code)
+        return _error_response(exc.status_code, exc.code, exc.message)
+    except ValueError as exc:
+        logger.info("palette status=422 error=invalid_palette")
+        return _error_response(422, "invalid_palette", str(exc))
+    except Exception:
+        logger.exception("palette status=500 error=internal")
+        return _error_response(500, "internal_error", "Unexpected palette error.")
     finally:
         _analysis_slots.release()

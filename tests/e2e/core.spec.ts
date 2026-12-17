@@ -145,3 +145,128 @@ test.describe("ChromaLens saved palette", () => {
     await expect(page.getByText("No saved colors yet")).toBeVisible();
   });
 });
+
+async function contentRect(
+  page: import("@playwright/test").Page,
+  mediaWidth: number,
+  mediaHeight: number,
+) {
+  await page.getByTestId("preview").scrollIntoViewIfNeeded();
+  const box = await page.getByTestId("preview").boundingBox();
+  if (!box) throw new Error("Preview is not visible");
+  const scale = Math.min(box.width / mediaWidth, box.height / mediaHeight);
+  const width = mediaWidth * scale;
+  const height = mediaHeight * scale;
+  return {
+    left: box.x + (box.width - width) / 2,
+    top: box.y + (box.height - height) / 2,
+    width,
+    height,
+  };
+}
+
+function parseHex(hex: string): { r: number; g: number; b: number } {
+  return {
+    r: parseInt(hex.slice(1, 3), 16),
+    g: parseInt(hex.slice(3, 5), 16),
+    b: parseInt(hex.slice(5, 7), 16),
+  };
+}
+
+test.describe("ChromaLens Phase 2", () => {
+  test("tap-to-sample maps the reticle and compares pinned colors with Delta E 2000", async ({
+    page,
+  }) => {
+    const fixture = __dirname + "/fixtures/three-bands.png";
+    await page.goto("/");
+    await page.getByTestId("image-upload-input").setInputFiles(fixture);
+    await expect(page.getByTestId("hex-value")).toHaveText("#00FF00");
+
+    await page.getByRole("button", { name: "Pin reading" }).click();
+    await expect(page.getByTestId("delta-e-value")).toHaveText("0.00");
+
+    await page.getByRole("button", { name: "Tap to sample" }).click();
+    await expect(page.getByText("Tap the preview to sample a point")).toBeVisible();
+    const rect = await contentRect(page, 180, 90);
+
+    const redX = rect.left + rect.width * 0.15;
+    const midY = rect.top + rect.height * 0.5;
+    await page.mouse.click(redX, midY);
+    await expect(page.getByTestId("hex-value")).toHaveText("#FF0000", { timeout: 15_000 });
+    await expect(page.getByText("Sampling the tapped point")).toBeVisible();
+    await expect(page.getByTestId("delta-e-label")).toHaveText("Large difference");
+    const delta = Number(await page.getByTestId("delta-e-value").textContent());
+    expect(delta).toBeGreaterThan(50);
+
+    const reticle = await page.getByTestId("reticle").boundingBox();
+    expect(reticle).not.toBeNull();
+    if (reticle) {
+      expect(Math.abs(reticle.x + reticle.width / 2 - redX)).toBeLessThan(12);
+      expect(Math.abs(reticle.y + reticle.height / 2 - midY)).toBeLessThan(12);
+    }
+
+    await page.mouse.click(rect.left + rect.width * 0.85, midY);
+    await expect(page.getByTestId("hex-value")).toHaveText("#0000FF", { timeout: 15_000 });
+
+    await page.getByRole("button", { name: "Center", exact: true }).click();
+    await expect(page.getByTestId("hex-value")).toHaveText("#00FF00", { timeout: 15_000 });
+  });
+
+  test("dominant palette extraction and GrabCut foreground selection", async ({ page }) => {
+    const fixture = __dirname + "/fixtures/three-bands.png";
+    await page.goto("/");
+    await page.getByTestId("image-upload-input").setInputFiles(fixture);
+    await expect(page.getByTestId("hex-value")).toHaveText("#00FF00");
+
+    await page.getByRole("button", { name: "Palette size 3" }).click();
+    await page.getByRole("button", { name: /extract palette/i }).click();
+    await expect(page.getByTestId("palette-color-card")).toHaveCount(3, { timeout: 15_000 });
+    await expect(page.getByTestId("dominant-palette")).toContainText("%");
+    await expect(page.getByTestId("dominant-palette")).toContainText("pixels sampled");
+
+    const saveButton = page.getByRole("button", { name: /^Save palette color #/ }).first();
+    await saveButton.click();
+    await expect(page.getByTestId("saved-color-card")).toHaveCount(1);
+
+    await page.getByRole("button", { name: "Select foreground region" }).click();
+    await expect(page.getByText(/Drag a rectangle on the preview/)).toBeVisible();
+    const rect = await contentRect(page, 180, 90);
+    await page.mouse.move(rect.left + rect.width * 0.06, rect.top + rect.height * 0.25);
+    await page.mouse.down();
+    await page.mouse.move(rect.left + rect.width * 0.28, rect.top + rect.height * 0.75, {
+      steps: 8,
+    });
+    await page.mouse.up();
+    await expect(page.getByTestId("foreground-selection")).toBeVisible();
+
+    await page.getByRole("button", { name: /extract foreground colors/i }).click();
+    await expect(page.getByText(/GrabCut mask/)).toBeVisible({ timeout: 15_000 });
+    const firstCard = page.getByTestId("palette-color-card").first();
+    const firstHex = (await firstCard.getAttribute("data-hex")) ?? "#000000";
+    const rgb = parseHex(firstHex);
+    expect(rgb.r).toBeGreaterThan(180);
+    expect(rgb.g).toBeLessThan(100);
+    expect(rgb.b).toBeLessThan(100);
+  });
+
+  test("gray reference calibration neutralizes and restores the reading", async ({ page }) => {
+    const fixture = __dirname + "/fixtures/blue-roi.png";
+    await page.goto("/");
+    await page.getByTestId("image-upload-input").setInputFiles(fixture);
+    await expect(page.getByTestId("hex-value")).toHaveText("#3B82F6");
+
+    await page.getByRole("button", { name: /set gray reference/i }).click();
+    await expect(page.getByTestId("hex-value")).toHaveText("#919191");
+    await expect(page.getByText(/Applied from raw sample/)).toBeVisible();
+    const stored = await page.evaluate(() =>
+      localStorage.getItem("chromalens.gray-reference.v1"),
+    );
+    expect(stored).toContain("59");
+
+    await page.getByRole("button", { name: /clear reference/i }).click();
+    await expect(page.getByTestId("hex-value")).toHaveText("#3B82F6");
+    expect(
+      await page.evaluate(() => localStorage.getItem("chromalens.gray-reference.v1")),
+    ).toBeNull();
+  });
+});

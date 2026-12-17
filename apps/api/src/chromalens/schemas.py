@@ -27,11 +27,34 @@ class Quality(BaseModel):
     )
 
 
+class NamedColor(BaseModel):
+    name: str
+    hex: str
+    delta_e_2000: float = Field(ge=0)
+
+
 class AnalyzeResponse(BaseModel):
     hex: str
     rgb: RGB
     hsl: HSL
     quality: Quality
+    nearest_named_color: NamedColor
+    processing_ms: float
+
+
+class PaletteColor(BaseModel):
+    hex: str
+    rgb: RGB
+    hsl: HSL
+    percentage: float = Field(ge=0, le=100)
+    nearest_named_color: NamedColor
+
+
+class PaletteResponse(BaseModel):
+    colors: list[PaletteColor]
+    sample_pixels: int
+    used_foreground_mask: bool
+    foreground_pixels: int
     processing_ms: float
 
 

@@ -14,6 +14,8 @@ interface ControlsProps {
   frozen: boolean;
   hasResult: boolean;
   uploading: boolean;
+  sampleMode: "center" | "tap";
+  onSampleModeChange: (mode: "center" | "tap") => void;
   onSwitch: () => void;
   onStop: () => void;
   onFreeze: () => void;
@@ -37,6 +39,8 @@ export function Controls({
   frozen,
   hasResult,
   uploading,
+  sampleMode,
+  onSampleModeChange,
   onSwitch,
   onStop,
   onFreeze,
@@ -48,6 +52,37 @@ export function Controls({
 
   return (
     <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+          Sample point
+        </span>
+        <div
+          role="group"
+          aria-label="Sample point"
+          className="flex items-center rounded-xl border border-white/10 bg-white/5 p-1"
+        >
+          <button
+            type="button"
+            aria-pressed={sampleMode === "center"}
+            onClick={() => onSampleModeChange("center")}
+            className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition ${
+              sampleMode === "center" ? "bg-white text-slate-950" : "text-slate-300 hover:bg-white/10"
+            }`}
+          >
+            Center
+          </button>
+          <button
+            type="button"
+            aria-pressed={sampleMode === "tap"}
+            onClick={() => onSampleModeChange("tap")}
+            className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition ${
+              sampleMode === "tap" ? "bg-white text-slate-950" : "text-slate-300 hover:bg-white/10"
+            }`}
+          >
+            Tap to sample
+          </button>
+        </div>
+      </div>
       <div className="flex flex-wrap gap-2.5">
         {mode === "camera" ? (
           <>

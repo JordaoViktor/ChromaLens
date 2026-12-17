@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { AnalyzeApiError, analyzeRoi } from "@/lib/api";
+import { AnalyzeApiError, analyzePalette, analyzeRoi } from "@/lib/api";
 
 const validPayload = {
   hex: "#3B82F6",
@@ -60,5 +60,66 @@ describe("analyzeRoi", () => {
         fetchImpl: fetchImpl as unknown as typeof fetch,
       }),
     ).rejects.toMatchObject({ code: "timeout" });
+  });
+});
+
+
+describe("analyzePalette", () => {
+  const palettePayload = {
+    colors: [
+      {
+        hex: "#FF0000",
+        rgb: { r: 255, g: 0, b: 0 },
+        hsl: { h: 0, s: 100, l: 50 },
+        percentage: 50,
+        nearest_named_color: { name: "red", hex: "#FF0000", delta_e_2000: 0 },
+      },
+    ],
+    sample_pixels: 100,
+    used_foreground_mask: false,
+    foreground_pixels: 0,
+    processing_ms: 2,
+  };
+
+  it("posts k, foreground and rect fields", async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify(palettePayload), { status: 200 }),
+    );
+    const result = await analyzePalette(new Blob(["x"]), {
+      k: 4,
+      foreground: true,
+      rect: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(result.colors).toHaveLength(1);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/v1/color/palette");
+    const form = init.body as FormData;
+    expect(form.get("k")).toBe("4");
+    expect(form.get("foreground")).toBe("true");
+    expect(String(form.get("rect"))).toBe("0.10000,0.20000,0.30000,0.40000");
+  });
+
+  it("omits foreground fields for normal palette analysis", async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify(palettePayload), { status: 200 }),
+    );
+    await analyzePalette(new Blob(["x"]), {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    const form = init.body as FormData;
+    expect(form.get("k")).toBe("3");
+    expect(form.get("foreground")).toBeNull();
+    expect(form.get("rect")).toBeNull();
+  });
+
+  it("rejects malformed palette responses", async () => {
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify({ colors: "nope" }), { status: 200 }),
+    );
+    await expect(
+      analyzePalette(new Blob(["x"]), { fetchImpl: fetchImpl as unknown as typeof fetch }),
+    ).rejects.toBeInstanceOf(AnalyzeApiError);
   });
 });

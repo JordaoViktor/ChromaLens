@@ -6,8 +6,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CameraError, CameraStatus } from "@/hooks/use-camera";
 import type { SamplerPhase } from "@/hooks/use-color-sampler";
 import {
+  clampNormalizedPoint,
   computeContainedRect,
+  computeNormalizedRectDisplayRect,
   computeRoiDisplayRect,
+  computeRoiDisplayRectAt,
+  normalizeClientPoint,
+  normalizeRectBetween,
+  type NormalizedPoint,
+  type NormalizedRect,
   type UploadedImage,
 } from "@/lib/roi";
 
@@ -20,6 +27,12 @@ interface CameraPreviewProps {
   phase: SamplerPhase;
   onEnable: () => void;
   enableLabel?: string;
+  samplePoint: NormalizedPoint | null;
+  tapMode: boolean;
+  onPickPoint: (point: NormalizedPoint) => void;
+  selectingRect: boolean;
+  selectionRect: NormalizedRect | null;
+  onSelectionChange: (rect: NormalizedRect | null) => void;
 }
 
 interface Size {
@@ -36,10 +49,19 @@ export function CameraPreview({
   phase,
   onEnable,
   enableLabel = "Enable camera",
+  samplePoint,
+  tapMode,
+  onPickPoint,
+  selectingRect,
+  selectionRect,
+  onSelectionChange,
 }: CameraPreviewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [containerSize, setContainerSize] = useState<Size>({ width: 0, height: 0 });
   const [videoSize, setVideoSize] = useState<Size>({ width: 0, height: 0 });
+  const selectionStartRef = useRef<NormalizedPoint | null>(null);
+  const [draftRect, setDraftRect] = useState<NormalizedRect | null>(null);
+  const suppressTapRef = useRef(false);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -98,8 +120,19 @@ export function CameraPreview({
     [containerSize, mediaSize],
   );
   const roiRect = useMemo(
-    () => computeRoiDisplayRect(contentRect, mediaSize.width, mediaSize.height),
-    [contentRect, mediaSize],
+    () =>
+      samplePoint
+        ? computeRoiDisplayRectAt(contentRect, mediaSize.width, mediaSize.height, samplePoint)
+        : computeRoiDisplayRect(contentRect, mediaSize.width, mediaSize.height),
+    [contentRect, mediaSize, samplePoint],
+  );
+  const activeSelection = draftRect ?? selectionRect;
+  const selectionDisplay = useMemo(
+    () =>
+      activeSelection
+        ? computeNormalizedRectDisplayRect(contentRect, activeSelection)
+        : null,
+    [contentRect, activeSelection],
   );
 
   const showMedia =
@@ -126,6 +159,89 @@ export function CameraPreview({
     placeholderButton = null;
   }
 
+  const toClampedPoint = (clientX: number, clientY: number): NormalizedPoint | null => {
+    const container = containerRef.current;
+    if (!container || contentRect.width <= 0 || contentRect.height <= 0) return null;
+    const box = container.getBoundingClientRect();
+    return clampNormalizedPoint({
+      x: (clientX - box.left - contentRect.left) / contentRect.width,
+      y: (clientY - box.top - contentRect.top) / contentRect.height,
+    });
+  };
+
+  const handlePreviewClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!showMedia || !tapMode || selectingRect) return;
+    if (suppressTapRef.current) {
+      suppressTapRef.current = false;
+      return;
+    }
+    const container = containerRef.current;
+    if (!container) return;
+    const point = normalizeClientPoint(
+      container.getBoundingClientRect(),
+      contentRect,
+      event.clientX,
+      event.clientY,
+      mediaSize.width,
+      mediaSize.height,
+    );
+    if (point) onPickPoint(point);
+  };
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!showMedia || !selectingRect) return;
+    const point = toClampedPoint(event.clientX, event.clientY);
+    if (!point) return;
+    event.preventDefault();
+    selectionStartRef.current = point;
+    setDraftRect({ x: point.x, y: point.y, width: 0, height: 0 });
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is best-effort.
+    }
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!selectionStartRef.current || !selectingRect) return;
+    const point = toClampedPoint(event.clientX, event.clientY);
+    if (!point) return;
+    setDraftRect(normalizeRectBetween(selectionStartRef.current, point));
+  };
+
+  const finishSelection = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = selectionStartRef.current;
+    if (!start || !selectingRect) return;
+    const point = toClampedPoint(event.clientX, event.clientY) ?? start;
+    const rect = normalizeRectBetween(start, point);
+    selectionStartRef.current = null;
+    setDraftRect(null);
+    suppressTapRef.current = true;
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // Ignore capture release failures.
+    }
+    if (rect.width >= 0.02 && rect.height >= 0.02) {
+      onSelectionChange(rect);
+    }
+  };
+
+  const cancelSelection = () => {
+    selectionStartRef.current = null;
+    setDraftRect(null);
+  };
+
+  const instructionText = selectingRect
+    ? "Drag to select a foreground region"
+    : tapMode
+      ? samplePoint
+        ? "Sampling the tapped point"
+        : "Tap the preview to sample a point"
+      : "Sampling the center square";
+
   const badge =
     phase === "frozen"
       ? "Frozen"
@@ -138,8 +254,15 @@ export function CameraPreview({
   return (
     <div
       ref={containerRef}
-      className="relative aspect-video w-full overflow-hidden rounded-3xl border border-white/10 bg-slate-950/80 shadow-2xl shadow-black/40 ring-1 ring-inset ring-white/5 sm:aspect-[4/3]"
+      className={`relative aspect-video w-full overflow-hidden rounded-3xl border border-white/10 bg-slate-950/80 shadow-2xl shadow-black/40 ring-1 ring-inset ring-white/5 sm:aspect-[4/3] ${
+        showMedia && (selectingRect || tapMode) ? "cursor-crosshair" : ""
+      }`}
       data-testid="preview"
+      onClick={handlePreviewClick}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={finishSelection}
+      onPointerCancel={cancelSelection}
     >
       <video
         ref={videoRef}
@@ -147,6 +270,7 @@ export function CameraPreview({
         playsInline
         muted
         autoPlay
+        draggable={false}
         aria-label="Live camera preview"
       />
       {mode === "image" && upload ? (
@@ -154,7 +278,8 @@ export function CameraPreview({
         <img
           src={upload.url}
           alt="Uploaded image preview"
-          className="h-full w-full object-contain"
+          className="h-full w-full select-none object-contain"
+          draggable={false}
           data-testid="uploaded-preview"
         />
       ) : null}
@@ -172,6 +297,7 @@ export function CameraPreview({
               boxShadow: "0 0 0 9999px rgba(2, 6, 23, 0.5)",
             }}
           />
+          {selectingRect ? null : (
           <div
             aria-hidden="true"
             className="pointer-events-none absolute rounded-lg border-2 border-white shadow-[0_0_0_1px_rgba(2,6,23,0.75),0_0_28px_rgba(255,255,255,0.28)]"
@@ -190,6 +316,20 @@ export function CameraPreview({
             <span className="absolute -bottom-px -left-px h-2.5 w-2.5 rounded-bl border-b-2 border-l-2 border-white" />
             <span className="absolute -bottom-px -right-px h-2.5 w-2.5 rounded-br border-b-2 border-r-2 border-white" />
           </div>
+          )}
+          {selectionDisplay && selectionDisplay.width > 0 ? (
+            <div
+              aria-hidden="true"
+              data-testid="foreground-selection"
+              className="pointer-events-none absolute rounded-lg border-2 border-dashed border-fuchsia-300 bg-fuchsia-400/10 shadow-[0_0_0_1px_rgba(2,6,23,0.7)]"
+              style={{
+                left: `${selectionDisplay.left}px`,
+                top: `${selectionDisplay.top}px`,
+                width: `${selectionDisplay.width}px`,
+                height: `${selectionDisplay.height}px`,
+              }}
+            />
+          ) : null}
           <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-slate-950/70 px-2.5 py-1 text-xs font-medium text-white backdrop-blur">
             <span
               aria-hidden="true"
@@ -205,7 +345,7 @@ export function CameraPreview({
           </span>
           <span className="absolute bottom-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/10 bg-slate-950/70 px-2.5 py-1 text-xs text-slate-100 backdrop-blur">
             <ScanLine aria-hidden="true" className="h-3.5 w-3.5" />
-            Sampling the center square
+            {instructionText}
           </span>
         </>
       ) : null}

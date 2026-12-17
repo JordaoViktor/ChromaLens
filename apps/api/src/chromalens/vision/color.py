@@ -81,3 +81,110 @@ def relative_luminance_luma(rgb: np.ndarray) -> np.ndarray:
     """Rec. 709 luma from sRGB-encoded values, normalized to [0, 1]."""
     arr = np.asarray(rgb, dtype=np.float64)
     return (0.2126 * arr[..., 0] + 0.7152 * arr[..., 1] + 0.0722 * arr[..., 2]) / 255.0
+
+
+def hex_to_rgb(hex_value: str) -> tuple[int, int, int]:
+    """Parse #RRGGBB into integer channels."""
+    value = hex_value.lstrip("#")
+    return int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
+
+
+def delta_e_2000(
+    lab1: np.ndarray | tuple[float, float, float], lab2: np.ndarray | tuple[float, float, float]
+) -> float:
+    """CIEDE2000 color difference between two CIE L*a*b* colors.
+
+    Implements the Sharma et al. (2005) formulation with kL = kC = kH = 1.
+    """
+    l1, a1, b1 = (float(v) for v in lab1)
+    l2, a2, b2 = (float(v) for v in lab2)
+
+    c1 = float(np.hypot(a1, b1))
+    c2 = float(np.hypot(a2, b2))
+    c_bar = (c1 + c2) / 2.0
+    c_bar7 = c_bar**7
+    g = 0.5 * (1.0 - float(np.sqrt(c_bar7 / (c_bar7 + 25.0**7))))
+
+    a1p = (1.0 + g) * a1
+    a2p = (1.0 + g) * a2
+    c1p = float(np.hypot(a1p, b1))
+    c2p = float(np.hypot(a2p, b2))
+
+    def hue_angle(b_value: float, a_value: float) -> float:
+        if b_value == 0.0 and a_value == 0.0:
+            return 0.0
+        return float(np.degrees(np.arctan2(b_value, a_value))) % 360.0
+
+    h1p = hue_angle(b1, a1p)
+    h2p = hue_angle(b2, a2p)
+
+    d_lp = l2 - l1
+    d_cp = c2p - c1p
+
+    if c1p * c2p == 0.0:
+        d_hp = 0.0
+    else:
+        delta = h2p - h1p
+        if abs(delta) <= 180.0:
+            d_hp = delta
+        elif delta > 180.0:
+            d_hp = delta - 360.0
+        else:
+            d_hp = delta + 360.0
+
+    d_big_hp = 2.0 * float(np.sqrt(c1p * c2p)) * float(np.sin(np.radians(d_hp / 2.0)))
+
+    l_bar = (l1 + l2) / 2.0
+    c_bar_p = (c1p + c2p) / 2.0
+
+    if c1p * c2p == 0.0:
+        h_bar_p = h1p + h2p
+    elif abs(h1p - h2p) <= 180.0:
+        h_bar_p = (h1p + h2p) / 2.0
+    elif h1p + h2p < 360.0:
+        h_bar_p = (h1p + h2p + 360.0) / 2.0
+    else:
+        h_bar_p = (h1p + h2p - 360.0) / 2.0
+
+    t = (
+        1.0
+        - 0.17 * float(np.cos(np.radians(h_bar_p - 30.0)))
+        + 0.24 * float(np.cos(np.radians(2.0 * h_bar_p)))
+        + 0.32 * float(np.cos(np.radians(3.0 * h_bar_p + 6.0)))
+        - 0.20 * float(np.cos(np.radians(4.0 * h_bar_p - 63.0)))
+    )
+    delta_theta = 30.0 * float(np.exp(-(((h_bar_p - 275.0) / 25.0) ** 2)))
+    c_bar_p7 = c_bar_p**7
+    r_c = 2.0 * float(np.sqrt(c_bar_p7 / (c_bar_p7 + 25.0**7)))
+    s_l = 1.0 + (0.015 * (l_bar - 50.0) ** 2) / float(np.sqrt(20.0 + (l_bar - 50.0) ** 2))
+    s_c = 1.0 + 0.045 * c_bar_p
+    s_h = 1.0 + 0.015 * c_bar_p * t
+    r_t = -float(np.sin(np.radians(2.0 * delta_theta))) * r_c
+
+    term_l = d_lp / s_l
+    term_c = d_cp / s_c
+    term_h = d_big_hp / s_h
+    return float(np.sqrt(term_l**2 + term_c**2 + term_h**2 + r_t * term_c * term_h))
+
+
+def rgb_to_lab_single(rgb: tuple[int, int, int]) -> np.ndarray:
+    array = np.array(rgb, dtype=np.uint8).reshape(1, 1, 3)
+    return rgb_to_lab(array).reshape(3)
+
+
+def nearest_named_color(rgb: tuple[int, int, int]) -> tuple[str, str, float]:
+    """Return (name, hex, delta_e_2000) for the closest local named color."""
+    from chromalens.vision.named_colors import NAMED_COLORS
+
+    target = rgb_to_lab_single(rgb)
+    best_name = "gray"
+    best_hex = NAMED_COLORS[best_name]
+    best_delta = float("inf")
+    for name, hex_value in NAMED_COLORS.items():
+        candidate = rgb_to_lab_single(hex_to_rgb(hex_value))
+        delta = delta_e_2000(target, candidate)
+        if delta < best_delta:
+            best_delta = delta
+            best_name = name
+            best_hex = hex_value
+    return best_name, best_hex, round(best_delta, 2)

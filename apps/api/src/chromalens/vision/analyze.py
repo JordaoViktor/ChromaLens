@@ -5,8 +5,13 @@ import time
 import cv2
 import numpy as np
 
-from chromalens.schemas import HSL, RGB, AnalyzeResponse, Quality
-from chromalens.vision.color import rgb_to_hex, rgb_to_hsl, round_rgb
+from chromalens.schemas import HSL, RGB, AnalyzeResponse, NamedColor, Quality
+from chromalens.vision.color import (
+    nearest_named_color,
+    rgb_to_hex,
+    rgb_to_hsl,
+    round_rgb,
+)
 from chromalens.vision.decode import decode_image
 from chromalens.vision.quality import evaluate_quality
 
@@ -32,6 +37,7 @@ def analyze_rgb_array(image_rgb: np.ndarray, *, started_at: float | None = None)
     h, s, lightness = rgb_to_hsl(r, g, b)
 
     flags, spread = evaluate_quality(pixels, np.array([r, g, b], dtype=np.uint8))
+    name, name_hex, name_delta = nearest_named_color((r, g, b))
     processing_ms = round((time.perf_counter() - start) * 1000.0, 2)
 
     return AnalyzeResponse(
@@ -39,6 +45,7 @@ def analyze_rgb_array(image_rgb: np.ndarray, *, started_at: float | None = None)
         rgb=RGB(r=r, g=g, b=b),
         hsl=HSL(h=h, s=s, l=lightness),
         quality=Quality(flags=flags, sample_pixels=int(pixels.shape[0]), spatial_spread=spread),
+        nearest_named_color=NamedColor(name=name, hex=name_hex, delta_e_2000=name_delta),
         processing_ms=processing_ms,
     )
 

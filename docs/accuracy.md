@@ -21,6 +21,19 @@ a temporal indicator over the last 5 raw samples (`stable`, `unstable`, `unknown
 uniform sample can differ from the physical surface because of lighting, automatic white balance,
 exposure, reflections and device processing.
 
+## Phase 2 caveats
+
+- **Dominant palette** clusters the bounded frame in Lab; percentages refer to sampled pixels
+  (at most 8192) and are not an object segmentation. JPEG downscaling and mixed lighting shift
+  cluster representatives slightly.
+- **GrabCut foreground selection** is seeded only by a user rectangle and may include background
+  or miss parts of objects with similar colors. Review the selected region and redraw if needed.
+- **Gray-reference white balance** maps the sampled neutral to its own mean grey via channel
+  scaling. It can reduce a color cast but is not a calibrated device/illuminant profile and can
+  amplify noise in dark channels (references with any channel below 8 are ignored).
+- **CIEDE2000 and nearest named color** express color difference/approximation in Lab (D65);
+  the named-color list is a small local CSS subset, not exact Pantone or paint equivalents.
+
 ## Practical tips
 
 - Use diffuse neutral lighting; avoid flash, glare, deep shadows and mixed color temperatures.

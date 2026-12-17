@@ -33,9 +33,27 @@ describe("ColorReadout", () => {
     expect(screen.getByTestId("rgb-value").textContent).toBe("59 130 246");
     expect(screen.getByTestId("hsl-value").textContent).toBe("217° 91% 60%");
 
+
     fireEvent.click(screen.getByRole("button", { name: /copy hex/i }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("#3B82F6"));
     expect(await screen.findByText("HEX copied to clipboard.")).toBeTruthy();
+  });
+
+  it("shows the nearest local named color when provided", () => {
+    render(
+      <ColorReadout
+        result={{
+          ...result,
+          nearest_named_color: { name: "dodgerblue", hex: "#1E90FF", delta_e_2000: 5.2 },
+        }}
+        stability="stable"
+        phase="sampling"
+        error={null}
+        saved={false}
+        onSave={() => {}}
+      />,
+    );
+    expect(screen.getByText(/dodgerblue/)).toBeTruthy();
   });
 
   it("offers a selectable fallback when clipboard fails", async () => {
