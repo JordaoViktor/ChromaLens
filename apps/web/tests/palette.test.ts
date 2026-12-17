@@ -5,11 +5,13 @@ import {
   SAVED_COLORS_KEY,
   addSavedColor,
   loadSavedColors,
+  palettePngLayout,
   paletteToCss,
   paletteToJson,
   parseSavedColors,
   persistSavedColors,
   removeSavedColor,
+  drawPalettePng,
   type SavedColor,
 } from "@/lib/palette";
 
@@ -140,6 +142,45 @@ describe("palette export formats", () => {
         "}",
         "",
       ].join("\n"),
+    );
+  });
+});
+
+
+describe("palette PNG layout", () => {
+  it("lays out 1-4 colors in a single row and wraps beyond four", () => {
+    expect(palettePngLayout(1)).toMatchObject({ columns: 1, rows: 1, width: 1200 });
+    expect(palettePngLayout(4)).toMatchObject({ columns: 4, rows: 1 });
+    const five = palettePngLayout(5);
+    expect(five.columns).toBe(3);
+    expect(five.rows).toBe(2);
+    expect(five.height).toBeGreaterThan(palettePngLayout(4).height);
+  });
+
+  it("draws palette swatches and labels onto a canvas context", () => {
+    const calls: string[] = [];
+    const gradient = { addColorStop: () => {} };
+    const context = {
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 0,
+      font: "",
+      textBaseline: "",
+      fillRect: () => calls.push("fillRect"),
+      createLinearGradient: () => gradient,
+      beginPath: () => calls.push("beginPath"),
+      moveTo: () => {},
+      arcTo: () => {},
+      closePath: () => {},
+      fill: () => calls.push("fill"),
+      stroke: () => calls.push("stroke"),
+      fillText: (text: string) => calls.push(`text:${text}`),
+    } as unknown as CanvasRenderingContext2D;
+    const colors = [makeEntry("#3B82F6", "a"), makeEntry("#FF0000", "b")];
+    const layout = drawPalettePng(context, colors);
+    expect(layout.width).toBe(1200);
+    expect(calls.filter((call) => call.startsWith("text:"))).toEqual(
+      expect.arrayContaining(["text:ChromaLens palette", "text:#3B82F6", "text:#FF0000"]),
     );
   });
 });

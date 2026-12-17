@@ -61,6 +61,10 @@ camera**, and verify the rear camera is selected.
 If the browser shows a certificate warning, confirm the SAN matches the IP and that the CA is
 installed and fully trusted on the phone.
 
+Once loaded over the trusted HTTPS address, ChromaLens is installable as a PWA: use Safari's
+Share → Add to Home Screen (or Chrome's Install app). The service worker caches only the app
+shell and static assets; camera samples still go to your local API and are never cached.
+
 ## 4. Testing on your computer
 
 `http://localhost:3000` is already a secure context, so no certificate is needed locally.

@@ -5,6 +5,7 @@ import {
   ClipboardCopy,
   Download,
   FileCode2,
+  ImageDown,
   Palette,
   Trash2,
   X,
@@ -12,6 +13,7 @@ import {
 import { useState } from "react";
 
 import {
+  downloadPalettePng,
   downloadTextFile,
   paletteToCss,
   paletteToJson,
@@ -27,6 +29,7 @@ interface SavedPaletteProps {
 
 export function SavedPalette({ colors, hydrated, onRemove, onClear }: SavedPaletteProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [pngError, setPngError] = useState(false);
 
   const copyColor = async (entry: SavedColor) => {
     try {
@@ -46,6 +49,12 @@ export function SavedPalette({ colors, hydrated, onRemove, onClear }: SavedPalet
 
   const exportCss = () => {
     downloadTextFile("chromalens-palette.css", paletteToCss(colors), "text/css");
+  };
+
+  const exportPng = async () => {
+    setPngError(false);
+    const ok = await downloadPalettePng(colors);
+    if (!ok) setPngError(true);
   };
 
   const hasColors = colors.length > 0;
@@ -82,6 +91,15 @@ export function SavedPalette({ colors, hydrated, onRemove, onClear }: SavedPalet
           </button>
           <button
             type="button"
+            onClick={() => void exportPng()}
+            disabled={!hasColors}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <ImageDown aria-hidden="true" className="h-3.5 w-3.5" />
+            Export PNG
+          </button>
+          <button
+            type="button"
             onClick={exportCss}
             disabled={!hasColors}
             className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
@@ -100,6 +118,12 @@ export function SavedPalette({ colors, hydrated, onRemove, onClear }: SavedPalet
           </button>
         </div>
       </div>
+
+      {pngError ? (
+        <p role="alert" className="mt-4 rounded-xl border border-rose-300/25 bg-rose-500/10 px-3 py-2 text-sm text-rose-100">
+          Could not render the palette PNG in this browser.
+        </p>
+      ) : null}
 
       {hydrated && !hasColors ? (
         <div className="mt-5 flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-slate-950/30 px-6 py-10 text-center">

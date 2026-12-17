@@ -125,6 +125,16 @@ test.describe("ChromaLens saved palette", () => {
     const cssContent = await readFile(await cssDownload.path(), "utf8");
     expect(cssContent).toContain("--chromalens-color-1: #3B82F6;");
 
+    const [pngDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "Export PNG" }).click(),
+    ]);
+    expect(pngDownload.suggestedFilename()).toBe("chromalens-palette.png");
+    const pngBuffer = await readFile(await pngDownload.path());
+    expect([...pngBuffer.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    expect(pngBuffer.readUInt32BE(16)).toBe(1200);
+    expect(pngBuffer.readUInt32BE(20)).toBeGreaterThan(300);
+
     await page.reload();
     await expect(card).toBeVisible();
 
@@ -268,5 +278,46 @@ test.describe("ChromaLens Phase 2", () => {
     expect(
       await page.evaluate(() => localStorage.getItem("chromalens.gray-reference.v1")),
     ).toBeNull();
+  });
+});
+
+test.describe("ChromaLens PWA shell", () => {
+  test("serves a manifest, registers the service worker and caches static assets only", async ({
+    page,
+  }) => {
+    await page.goto("/");
+
+    const manifestHref = await page.locator('link[rel="manifest"]').getAttribute("href");
+    expect(manifestHref).toBeTruthy();
+    const manifestResponse = await page.request.get(manifestHref ?? "/manifest.webmanifest");
+    expect(manifestResponse.ok()).toBe(true);
+    const manifest = await manifestResponse.json();
+    expect(manifest.name).toContain("ChromaLens");
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
+    expect(manifest.icons.some((icon: { sizes: string }) => icon.sizes === "512x512")).toBe(true);
+
+    const iconResponse = await page.request.get("/icons/icon-512.png");
+    expect(iconResponse.ok()).toBe(true);
+    expect(iconResponse.headers()["content-type"]).toContain("image/png");
+
+    const scriptUrl = await page.evaluate(async () => {
+      if (!("serviceWorker" in navigator)) return null;
+      const registration = await navigator.serviceWorker.ready;
+      return registration.active?.scriptURL ?? null;
+    });
+    expect(scriptUrl).toContain("/sw.js");
+
+    const cacheNames = await page.evaluate(async () => caches.keys());
+    expect(cacheNames).toContain("chromalens-shell-v1");
+    const staticCacheEntries = await page.evaluate(async () => {
+      const cache = await caches.open("chromalens-static-v1");
+      return (await cache.keys()).map((request) => new URL(request.url).pathname);
+    });
+    expect(
+      staticCacheEntries.every(
+        (pathname) => !pathname.startsWith("/api/") && pathname !== "/api/v1/color/analyze",
+      ),
+    ).toBe(true);
   });
 });

@@ -117,5 +117,10 @@ color. These flags are heuristic warnings and do not reject valid white, black o
   valid reading is kept and labeled stale on errors.
 - Saved colors are persisted in `localStorage` under `chromalens.saved-colors.v1` as color values
   only (HEX, RGB, HSL, timestamp; max 24, deduplicated by HEX). No image data is stored. Entries
-  are validated on load, deletions/clear update storage immediately, and exports produce JSON or
-  CSS custom properties from the in-memory palette.
+  are validated on load, deletions/clear update storage immediately, and exports produce JSON,
+  CSS custom properties or a client-rendered 1200 px palette PNG.
+- PWA: `app/manifest.ts` exposes the web manifest, `public/icons/` holds 192/512/maskable/apple
+  icons, and `public/sw.js` caches the shell (`/`), manifest/icons and hashed `/_next/static/*`
+  assets. Fetch handling skips all non-GET requests, cross-origin requests and `/api/*`; analysis
+  responses and user photos are never cached. The service worker registers only in production and
+  degrades silently if unavailable.

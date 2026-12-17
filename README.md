@@ -25,7 +25,8 @@ quality heuristics (stable/mixed/too dark/clipped/glare/small sample), freeze/re
 with fallback, image upload fallback, **dominant palette** (deterministic Lab k-means, 3–5 colors
 with percentages), **GrabCut foreground selection** from a drag rectangle, **gray-reference white
 balance**, **CIEDE2000 pinned comparison**, nearest local named color, saved local palette
-(localStorage, copy/remove/clear, export JSON/CSS variables), dark glass UI, stateless FastAPI
+(localStorage, copy/remove/clear, export JSON/CSS variables/PNG), installable **PWA shell**
+(manifest, icons, static-asset service worker), dark glass UI, stateless FastAPI
 endpoints with strict validation and bounded concurrency, Docker Compose, CI,
 unit/integration/E2E tests and local HTTPS setup documentation for iPhones.
 
@@ -84,6 +85,11 @@ Browser code never hardcodes the API host.
 The API is fully stateless and never stores frames. Pixels are treated as sRGB-like encoded values
 with D65 white point for Lab; no camera calibration is claimed.
 
+**PWA & exports:** `app/manifest.ts`, `public/sw.js` and local icons make the app installable
+(including iOS Add to Home Screen over HTTPS). The service worker caches only the app shell, icons
+and `/_next/static/*` assets — never `/api` requests, frames or photos. Saved palettes can be
+exported as JSON, CSS custom properties or a rendered `chromalens-palette.png` image.
+
 ## API
 
 `GET /healthz` → `{"status":"ok"}`
@@ -136,10 +142,11 @@ make check       # lint + typecheck + test + web build
 Verified locally (Apple M4 Pro, macOS 27.2.1):
 
 - Backend **37 pytest tests passed**; Ruff and mypy strict clean.
-- Frontend **66 Vitest tests passed** (10 files); ESLint, tsc and Next.js build clean.
-- Playwright **14 E2E tests passed** (desktop + mobile Chromium): fake camera flow, image upload,
-  saved palette persistence/export, tap-to-sample mapping + pinned ΔE, dominant palette +
-  GrabCut foreground selection and gray-reference calibration.
+- Frontend **68 Vitest tests passed** (10 files); ESLint, tsc and Next.js build clean.
+- Playwright **16 E2E tests passed** (desktop + mobile Chromium): fake camera flow, image upload,
+  saved palette persistence + JSON/CSS/PNG export, tap-to-sample mapping + pinned ΔE, dominant
+  palette + GrabCut foreground selection, gray-reference calibration and PWA manifest/service
+  worker static-asset caching.
 - Docker images built and containers smoke-tested on an isolated network: API healthy, web
   `GET /` 200, proxied analyze returned `#3B82F6`.
 - Local HTTP performance on loopback (excludes camera capture and browser encoding):
@@ -186,10 +193,11 @@ Lockfiles `apps/api/uv.lock` and `apps/web/pnpm-lock.yaml` are committed.
 - [x] Phase 2 — Tap-to-sample: select an arbitrary point on the preview with correct mapping
 - [x] Phase 2 — Gray-reference white balance and CIEDE2000 pinned comparison (D65)
 - [x] Phase 2 — Foreground selection (OpenCV GrabCut from a user rectangle) and masked palette
-- [ ] Phase 3 — PWA shell (static assets only; camera still subject to platform permissions)
+- [x] Phase 3 — PWA shell: manifest, icons and service worker caching static assets/shell only
+      (never frames or `/api`; camera still subject to platform permissions)
+- [x] Phase 3 — Palette PNG export (alongside JSON and CSS variable exports)
 - [ ] Phase 3 — Optional fully on-device OpenCV.js/WASM mode with parity tests
 - [ ] Phase 3 — FastAPI WebSocket stream if measured HTTP limitations justify it
-- [ ] Phase 3 — Palette PNG export (JSON and CSS exports are already implemented)
 
 ## Privacy and cost
 
