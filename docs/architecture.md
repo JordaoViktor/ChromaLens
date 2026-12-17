@@ -1,0 +1,94 @@
+# Architecture notes
+
+## Scope and decisions
+
+ChromaLens Phase 1 is a single-page Next.js app backed by a stateless FastAPI service. The
+browser previews the camera and crops a small centered patch; Python/OpenCV performs the color
+analysis. There is no database, login, analytics or frame storage.
+
+Key decisions:
+
+- **HTTP multipart POST, not WebSockets.** 4–6 small samples per second are well within HTTP
+  latency (see measured numbers in the README). One request is in flight at a time; ticks are
+  dropped while busy. WebSockets remain an optional later step.
+- **Same-origin API through a Next.js route handler.** `apps/web/app/api/v1/color/analyze/route.ts`
+  proxies the request to `API_ORIGIN` (default `http://127.0.0.1:8000`). Browser code only calls
+  `/api/v1/color/analyze`; no `localhost` URL is hardcoded in client code. The proxy enforces a
+  320 KiB body cap and a 10 s upstream timeout.
+- **Python 3.12+ vision engine is pure and framework-free.** `vision/decode.py`, `vision/color.py`,
+  `vision/quality.py` and `vision/analyze.py` have typed inputs and deterministic outputs. The API
+  layer only validates transport, bounds concurrency and maps errors.
+- **sRGB-like pixel assumption.** Decoded pixels are treated as sRGB-encoded values with D65
+  white point for Lab conversion. No ICC color management or camera calibration is performed, and
+  no raw-sensor accuracy is claimed.
+- **Session-local smoothing in the browser.** The server is stateless. The browser applies an EMA
+  (`alpha = 0.35`) over numeric RGB, resets on first sample, on resume/switch and on large
+  transitions (RGB Euclidean distance > 90), then derives HEX/RGB/HSL from the same smoothed RGB.
+  Temporal stability uses the range over the last 5 raw samples (stable when max channel range
+  <= 12).
+
+## Data flow
+
+1. User taps **Enable camera** → `getUserMedia` requests the rear camera (`facingMode: environment`
+   ideal, 1280×720 ideal), audio explicitly disabled. Sampling starts only after video metadata has
+   nonzero dimensions.
+2. Every 200 ms the browser crops a centered square equal to 12% of the smaller video dimension,
+   downsamples to at most 128×128, and encodes it as PNG.
+3. The PNG is posted to `/api/v1/color/analyze` with an `AbortController` timeout of 4 s.
+4. The API inspects the PNG/JPEG header (format, dimensions ≤ 256×256, animated PNG rejection)
+   before decoding, enforces a 256 KiB encoded size limit before and while reading, decodes with
+   `cv2.imdecode` to BGR, reverses channel order once to RGB, optionally applies a 3×3 median filter
+   when both dimensions are at least 16 px, and computes the per-channel median.
+5. Quality heuristics are evaluated on the filtered pixels against the rounded median RGB.
+6. JSON returns HEX, RGB, HSL, quality flags, spatial spread and monotonic processing time.
+7. The browser ignores responses whose session generation changed (stop, switch, freeze, resume,
+   new image, unmount), updates the smoothed value and the readout.
+
+## Preview coordinate alignment
+
+The preview uses `object-fit: contain`. `lib/roi.ts` computes the displayed media rectangle inside
+its container (`computeContainedRect`) and maps the centered square crop onto that rectangle
+(`computeRoiDisplayRect`). The same crop function (`centerSquareCrop`) is used for the canvas
+capture, so the on-screen reticle matches the sampled pixels for landscape, portrait and
+letterboxed/pillarboxed layouts. Image uploads are normalized for orientation with
+`createImageBitmap(..., { imageOrientation: "from-image" })` before preview and sampling.
+
+## API limits and error handling
+
+| Situation | Status | Error code |
+| --- | --- | --- |
+| Empty upload | 400 | `empty_image` |
+| Invalid Content-Length | 400 | `invalid_content_length` |
+| Encoded image or request body too large | 413 | `image_too_large` / `request_too_large` |
+| Unsupported media type or animated PNG | 415 | `unsupported_media_type` / `animated_image` |
+| Decode failure, malformed header, bad dimensions | 422 | `not_an_image` / `invalid_dimensions` |
+| Missing multipart field | 422 | `invalid_request` |
+| Too many concurrent analyses (4 slots) | 503 | `overloaded` |
+| Unexpected internal failure | 500 | `internal_error` |
+
+All errors use `{"error": {"code": "...", "message": "..."}}`. Logs contain only timing, pixel
+count, flag count and error category; image bytes and request bodies are never logged. The sync
+endpoint runs in FastAPI's threadpool with a bounded semaphore around CPU work. No frame is
+persisted, cached or written to disk.
+
+## Quality heuristics
+
+Defined in `apps/api/src/chromalens/vision/quality.py`:
+
+- `too_dark`: median Rec. 709 luma ≤ 0.08 or more than 50% of pixels have luma ≤ 8/255.
+- `clipped`: more than 25% of pixels have any channel ≥ 248.
+- `glare`: more than 30% of pixels have luma ≥ 0.85 and HSV-style saturation ≤ 0.15.
+- `mixed`: median CIE76 ΔE from the median color > 12 or the 90th percentile > 25.
+- `small_sample`: fewer than 16 pixels.
+
+`spatial_spread` is the median CIE76 ΔE (D65, sRGB) between each pixel and the patch median Lab
+color. These flags are heuristic warnings and do not reject valid white, black or vivid readings.
+
+## Frontend resource handling
+
+- Camera tracks are stopped before switching cameras, on stop and on unmount; late stream
+  acquisitions are released if the session changed. Track `ended` events surface a disconnect error.
+- Permission prompts happen only after the user action; denial maps to a recovery message and is
+  never re-prompted automatically.
+- Sampling aborts in-flight requests when the tab is hidden and resumes when visible. The last
+  valid reading is kept and labeled stale on errors.

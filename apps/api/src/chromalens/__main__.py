@@ -1,0 +1,13 @@
+"""Allow `python -m chromalens` to start the API."""
+
+from __future__ import annotations
+
+import uvicorn
+
+
+def main() -> None:
+    uvicorn.run("chromalens.main:app", host="127.0.0.1", port=8000, reload=False)
+
+
+if __name__ == "__main__":
+    main()

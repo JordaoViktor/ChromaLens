@@ -221,3 +221,17 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ChromaLens additions
+node_modules/
+.next/
+out/
+playwright-report/
+test-results/
+.pytest_cache/
+.mypy_cache/
+*.tsbuildinfo
+.env.*
+!.env.example
+local-certs/
+Caddyfile
