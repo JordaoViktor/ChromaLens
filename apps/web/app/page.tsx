@@ -21,6 +21,8 @@ import {
   type AnalysisResult,
   type GrayReference,
 } from "@/lib/color";
+import { analyzeRoi } from "@/lib/api";
+import { analyzeRoiOnDevice } from "@/lib/on-device";
 import {
   captureFrameBlob,
   captureRoiBlob,
@@ -52,6 +54,7 @@ export default function HomePage() {
   const [reference, setReference] = useState<GrayReference | null>(null);
   const [pinned, setPinned] = useState<AnalysisResult | null>(null);
   const [paletteK, setPaletteK] = useState(3);
+  const [engine, setEngine] = useState<"api" | "ondevice">("api");
   const [selectingForeground, setSelectingForeground] = useState(false);
   const [foregroundRect, setForegroundRect] = useState<NormalizedRect | null>(null);
   const uploadRef = useRef<UploadedImage | null>(null);
@@ -77,9 +80,22 @@ export default function HomePage() {
     sampleMode === "tap" && tapPoint
       ? `${tapPoint.x.toFixed(4)},${tapPoint.y.toFixed(4)}`
       : "center";
-  const sessionKey = `${sourceKey}:${pointKey}`;
+  const sessionKey = `${sourceKey}:${pointKey}:${engine}`;
 
-  const sampler = useColorSampler({ capture, active, sessionKey });
+  const analyzeImage = useCallback(
+    (image: Blob, signal?: AbortSignal) =>
+      engine === "ondevice"
+        ? analyzeRoiOnDevice(image, signal)
+        : analyzeRoi(image, { signal }),
+    [engine],
+  );
+
+  const sampler = useColorSampler({
+    capture,
+    active,
+    sessionKey,
+    analyze: analyzeImage,
+  });
   const displayedResult = useMemo(
     () =>
       sampler.result ? applyWhiteBalanceToResult(sampler.result, reference) : null,
@@ -173,6 +189,13 @@ export default function HomePage() {
     setSampleMode(nextMode);
     if (nextMode === "center") setTapPoint(null);
   }, []);
+
+  const handleEngineChange = useCallback((nextEngine: "api" | "ondevice") => {
+    setEngine(nextEngine);
+    palette.clear();
+    setSelectingForeground(false);
+    setForegroundRect(null);
+  }, [palette]);
 
   const handlePickPoint = useCallback((point: NormalizedPoint) => {
     setTapPoint(point);
@@ -328,6 +351,8 @@ export default function HomePage() {
                 uploading={uploading}
                 sampleMode={sampleMode}
                 onSampleModeChange={handleSampleModeChange}
+                engine={engine}
+                onEngineChange={handleEngineChange}
                 onSwitch={() => void camera.switchCamera()}
                 onStop={camera.stop}
                 onFreeze={sampler.freeze}
@@ -359,7 +384,8 @@ export default function HomePage() {
           </div>
 
           <DominantPalette
-            active={active}
+            active={active && engine === "api"}
+            requiresApi={engine === "ondevice"}
             result={palette.result}
             loading={palette.loading}
             error={palette.error}

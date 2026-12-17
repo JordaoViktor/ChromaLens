@@ -321,3 +321,41 @@ test.describe("ChromaLens PWA shell", () => {
     ).toBe(true);
   });
 });
+
+test.describe("ChromaLens on-device engine", () => {
+  test("samples locally without API requests and works offline", async ({ page, context }) => {
+    const blueFixture = __dirname + "/fixtures/blue-roi.png";
+    const bandsFixture = __dirname + "/fixtures/three-bands.png";
+    const analyzeRequests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/api/v1/color/")) analyzeRequests.push(request.url());
+    });
+
+    await page.goto("/");
+    await page.getByTestId("image-upload-input").setInputFiles(blueFixture);
+    await expect(page.getByTestId("hex-value")).toHaveText("#3B82F6");
+
+    await page.getByRole("button", { name: "On-device" }).click();
+    await expect(page.getByTestId("hex-value")).toHaveText("#3B82F6");
+    await expect(page.getByText(/require the Local API/i)).toBeVisible();
+    expect(
+      (await page.getByRole("button", { name: /extract palette/i }).isDisabled()),
+    ).toBe(true);
+
+    const requestsBefore = analyzeRequests.length;
+    await page.waitForTimeout(600);
+    expect(analyzeRequests.length).toBe(requestsBefore);
+
+    await context.setOffline(true);
+    await page.getByRole("button", { name: "Use camera instead" }).click();
+    await page.getByTestId("image-upload-input").setInputFiles(bandsFixture);
+    await expect(page.getByTestId("hex-value")).toHaveText("#00FF00", { timeout: 15_000 });
+
+    await page.getByRole("button", { name: "Tap to sample" }).click();
+    const rect = await contentRect(page, 180, 90);
+    await page.mouse.click(rect.left + rect.width * 0.15, rect.top + rect.height * 0.5);
+    await expect(page.getByTestId("hex-value")).toHaveText("#FF0000", { timeout: 15_000 });
+    expect(analyzeRequests.length).toBe(requestsBefore);
+    await context.setOffline(false);
+  });
+});

@@ -30,6 +30,7 @@ const paletteResult: PaletteResult = {
 function renderPalette(overrides: Partial<React.ComponentProps<typeof DominantPalette>> = {}) {
   const props: React.ComponentProps<typeof DominantPalette> = {
     active: true,
+    requiresApi: false,
     result: paletteResult,
     loading: false,
     error: null,
@@ -85,5 +86,11 @@ describe("DominantPalette", () => {
     expect((screen.getByRole("button", { name: /extract palette/i }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: /select foreground region/i }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("alert").textContent).toContain("Backend offline");
+  });
+
+  it("requires the Local API engine for palette and GrabCut", () => {
+    renderPalette({ active: false, requiresApi: true, result: null });
+    expect((screen.getByRole("button", { name: /extract palette/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/require the/i).textContent).toContain("Local API");
   });
 });

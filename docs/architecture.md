@@ -94,6 +94,27 @@ persisted, cached or written to disk.
 - **Pinned comparison**: the browser computes the same CIEDE2000 formula on the pinned and live
   RGB values (both implementations are tested against Sharma reference vectors).
 
+## Phase 3 additions
+
+- **On-device mode**: `lib/on-device.ts` mirrors the Python vision pipeline exactly for ROI
+  patches (3×3 median filter for patches ≥ 16 px, per-channel median with half-even rounding,
+  HSL, Lab quality flags/spatial spread, delta E 2000 nearest named color from the mirrored CSS
+  subset). `tests/parity/roi-cases.json` holds 11 golden cases (solid colors, glare, mixed split,
+  small sample, deterministic noise) verified by both `apps/api/tests/test_parity.py` and
+  `apps/web/tests/on-device.test.ts`. The browser decodes the captured ROI blob with
+  `createImageBitmap` + Canvas and never calls the API; dominant palette and GrabCut remain Local
+  API features. The engine toggle resets the sampler session.
+- **WebSocket stream** (`WS /api/v1/color/stream`): optional transport for binary PNG/JPEG ROI
+  frames. Browser origins are validated before accept (default allows localhost/127.0.0.1 HTTP(S);
+  `CHROMALENS_ALLOWED_ORIGINS` overrides with an exact allowlist). Invalid origins close with 1008.
+  Frames larger than 256 KiB are rejected without closing; malformed payloads and overload return
+  safe error JSON. Processing runs sequentially in the threadpool behind the same 4-slot
+  semaphore, so one frame is in flight per connection and overload is surfaced as backpressure
+  rather than queueing unbounded work. Text `{"type":"ping"}` returns `{"type":"pong"}`.
+  Disconnects break the receive loop and release slots. Logs include frame counts and timing only
+  (no bytes). The web UI retains HTTP because measured local latency (~3–5 ms analyze p95) does not
+  justify switching transports.
+
 ## Quality heuristics
 
 Defined in `apps/api/src/chromalens/vision/quality.py`:

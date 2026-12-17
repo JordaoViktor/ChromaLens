@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import json
 import logging
+import os
 import threading
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
+from urllib.parse import urlparse
 
-from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi import FastAPI, File, Form, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from chromalens import __version__
 from chromalens.schemas import AnalyzeResponse, ErrorBody, ErrorResponse, PaletteResponse
@@ -22,6 +26,44 @@ logger = logging.getLogger("chromalens")
 MAX_BODY_BYTES = MAX_ENCODED_BYTES + 64 * 1024
 MAX_CONCURRENT_ANALYSES = 4
 _analysis_slots = threading.BoundedSemaphore(MAX_CONCURRENT_ANALYSES)
+
+
+class _OverloadedError(Exception):
+    pass
+
+
+def _allowed_origins() -> set[str]:
+    raw = os.environ.get("CHROMALENS_ALLOWED_ORIGINS", "").strip()
+    if not raw:
+        return set()
+    return {origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()}
+
+
+def _is_origin_allowed(origin: str | None) -> bool:
+    if not origin:
+        return False
+    configured = _allowed_origins()
+    normalized = origin.strip().rstrip("/")
+    if configured:
+        return normalized in configured
+    try:
+        parsed = urlparse(normalized)
+    except ValueError:
+        return False
+    return parsed.scheme in {"http", "https"} and parsed.hostname in {
+        "localhost",
+        "127.0.0.1",
+        "::1",
+    }
+
+
+def _analyze_with_slot(data: bytes, content_type: str | None) -> AnalyzeResponse:
+    if not _analysis_slots.acquire(blocking=False):
+        raise _OverloadedError
+    try:
+        return analyze_image_bytes(data, content_type)
+    finally:
+        _analysis_slots.release()
 
 
 def _error_response(status_code: int, code: str, message: str) -> JSONResponse:
@@ -167,3 +209,93 @@ def analyze_palette(
         return _error_response(500, "internal_error", "Unexpected palette error.")
     finally:
         _analysis_slots.release()
+
+
+@app.websocket("/api/v1/color/stream")
+async def color_stream(websocket: WebSocket) -> None:
+    origin = websocket.headers.get("origin")
+    if not _is_origin_allowed(origin):
+        await websocket.close(code=1008)
+        return
+
+    await websocket.accept()
+    frames = 0
+    errors = 0
+    logger.info("ws connected")
+    try:
+        while True:
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                break
+            text = message.get("text")
+            if text is not None:
+                payload = None
+                try:
+                    payload = json.loads(text)
+                except json.JSONDecodeError:
+                    payload = None
+                if isinstance(payload, dict) and payload.get("type") == "ping":
+                    await websocket.send_json({"type": "pong"})
+                    continue
+                errors += 1
+                await websocket.send_json(
+                    {
+                        "error": {
+                            "code": "unsupported_message",
+                            "message": "Send binary PNG/JPEG frames or a ping JSON message.",
+                        }
+                    }
+                )
+                continue
+
+            data = message.get("bytes")
+            if data is None:
+                continue
+            start = time.perf_counter()
+            if len(data) > MAX_ENCODED_BYTES:
+                errors += 1
+                await websocket.send_json(
+                    {
+                        "error": {
+                            "code": "image_too_large",
+                            "message": "Image exceeds the 256 KiB limit.",
+                        }
+                    }
+                )
+                continue
+            try:
+                result = await run_in_threadpool(_analyze_with_slot, data, None)
+                await websocket.send_json(result.model_dump())
+                frames += 1
+                logger.info(
+                    "ws frame status=200 elapsed_ms=%.2f pixels=%d",
+                    (time.perf_counter() - start) * 1000.0,
+                    result.quality.sample_pixels,
+                )
+            except _OverloadedError:
+                errors += 1
+                logger.warning("ws frame rejected: overload")
+                await websocket.send_json(
+                    {
+                        "error": {
+                            "code": "overloaded",
+                            "message": "Server is busy, try again shortly.",
+                        }
+                    }
+                )
+            except ImageInputError as exc:
+                errors += 1
+                logger.info("ws frame status=%d error=%s", exc.status_code, exc.code)
+                await websocket.send_json({"error": {"code": exc.code, "message": exc.message}})
+            except Exception:
+                errors += 1
+                logger.exception("ws frame status=500 error=internal")
+                await websocket.send_json(
+                    {"error": {"code": "internal_error", "message": "Unexpected analysis error."}}
+                )
+    except WebSocketDisconnect:
+        pass
+    except RuntimeError:
+        pass
+    finally:
+        logger.info("ws closed frames=%d errors=%d", frames, errors)

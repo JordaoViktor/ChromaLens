@@ -16,10 +16,13 @@ export const SAMPLE_INTERVAL_MS = 200;
 
 export type SamplerPhase = "idle" | "sampling" | "frozen" | "paused" | "error";
 
+export type AnalyzeImageFn = (image: Blob, signal?: AbortSignal) => Promise<AnalysisResult>;
+
 export interface UseColorSamplerOptions {
   capture: () => Promise<Blob | null>;
   active: boolean;
   sessionKey: string | number;
+  analyze?: AnalyzeImageFn;
 }
 
 export interface UseColorSamplerResult {
@@ -42,9 +45,13 @@ interface SamplerInternals {
 }
 
 export function useColorSampler(options: UseColorSamplerOptions): UseColorSamplerResult {
-  const { capture, active, sessionKey } = options;
+  const { capture, active, sessionKey, analyze } = options;
   const captureRef = useRef(capture);
   captureRef.current = capture;
+  const analyzeRef = useRef<AnalyzeImageFn>(
+    analyze ?? ((image, signal) => analyzeRoi(image, { signal })),
+  );
+  analyzeRef.current = analyze ?? ((image, signal) => analyzeRoi(image, { signal }));
 
   const internalsRef = useRef<SamplerInternals>({
     generation: 0,
@@ -138,7 +145,7 @@ export function useColorSampler(options: UseColorSamplerOptions): UseColorSample
         if (!blob) return;
         if (generation !== internalsRef.current.generation) return;
 
-        const response = await analyzeRoi(blob, { signal: controller.signal });
+        const response = await analyzeRef.current(blob, controller.signal);
         if (generation !== internalsRef.current.generation) return;
 
         const step = internals.smoother.next(response.rgb);

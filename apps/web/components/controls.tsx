@@ -16,6 +16,8 @@ interface ControlsProps {
   uploading: boolean;
   sampleMode: "center" | "tap";
   onSampleModeChange: (mode: "center" | "tap") => void;
+  engine: "api" | "ondevice";
+  onEngineChange: (engine: "api" | "ondevice") => void;
   onSwitch: () => void;
   onStop: () => void;
   onFreeze: () => void;
@@ -41,6 +43,8 @@ export function Controls({
   uploading,
   sampleMode,
   onSampleModeChange,
+  engine,
+  onEngineChange,
   onSwitch,
   onStop,
   onFreeze,
@@ -80,6 +84,35 @@ export function Controls({
             }`}
           >
             Tap to sample
+          </button>
+        </div>
+        <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400 sm:ml-2">
+          Engine
+        </span>
+        <div
+          role="group"
+          aria-label="Analysis engine"
+          className="flex items-center rounded-xl border border-white/10 bg-white/5 p-1"
+        >
+          <button
+            type="button"
+            aria-pressed={engine === "api"}
+            onClick={() => onEngineChange("api")}
+            className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition ${
+              engine === "api" ? "bg-white text-slate-950" : "text-slate-300 hover:bg-white/10"
+            }`}
+          >
+            Local API
+          </button>
+          <button
+            type="button"
+            aria-pressed={engine === "ondevice"}
+            onClick={() => onEngineChange("ondevice")}
+            className={`min-h-9 rounded-lg px-3 text-xs font-semibold transition ${
+              engine === "ondevice" ? "bg-white text-slate-950" : "text-slate-300 hover:bg-white/10"
+            }`}
+          >
+            On-device
           </button>
         </div>
       </div>

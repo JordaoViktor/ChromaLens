@@ -1,0 +1,426 @@
+[
+  {
+    "spec": {
+      "name": "solid-blue",
+      "width": 32,
+      "height": 32,
+      "kind": "solid",
+      "color": [
+        59,
+        130,
+        246
+      ]
+    },
+    "expected": {
+      "hex": "#3B82F6",
+      "rgb": {
+        "r": 59,
+        "g": 130,
+        "b": 246
+      },
+      "hsl": {
+        "h": 217,
+        "s": 91,
+        "l": 60
+      },
+      "quality": {
+        "flags": [],
+        "sample_pixels": 1024,
+        "spatial_spread": 0.0
+      },
+      "nearest_named_color": {
+        "name": "dodgerblue",
+        "hex": "#1E90FF",
+        "delta_e_2000": 5.69
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "solid-white",
+      "width": 32,
+      "height": 32,
+      "kind": "solid",
+      "color": [
+        255,
+        255,
+        255
+      ]
+    },
+    "expected": {
+      "hex": "#FFFFFF",
+      "rgb": {
+        "r": 255,
+        "g": 255,
+        "b": 255
+      },
+      "hsl": {
+        "h": 0,
+        "s": 0,
+        "l": 100
+      },
+      "quality": {
+        "flags": [
+          "clipped",
+          "glare"
+        ],
+        "sample_pixels": 1024,
+        "spatial_spread": 0.0
+      },
+      "nearest_named_color": {
+        "name": "white",
+        "hex": "#FFFFFF",
+        "delta_e_2000": 0.0
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "solid-black",
+      "width": 32,
+      "height": 32,
+      "kind": "solid",
+      "color": [
+        0,
+        0,
+        0
+      ]
+    },
+    "expected": {
+      "hex": "#000000",
+      "rgb": {
+        "r": 0,
+        "g": 0,
+        "b": 0
+      },
+      "hsl": {
+        "h": 0,
+        "s": 0,
+        "l": 0
+      },
+      "quality": {
+        "flags": [
+          "too_dark"
+        ],
+        "sample_pixels": 1024,
+        "spatial_spread": 0.0
+      },
+      "nearest_named_color": {
+        "name": "black",
+        "hex": "#000000",
+        "delta_e_2000": 0.0
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "solid-red",
+      "width": 32,
+      "height": 32,
+      "kind": "solid",
+      "color": [
+        255,
+        0,
+        0
+      ]
+    },
+    "expected": {
+      "hex": "#FF0000",
+      "rgb": {
+        "r": 255,
+        "g": 0,
+        "b": 0
+      },
+      "hsl": {
+        "h": 0,
+        "s": 100,
+        "l": 50
+      },
+      "quality": {
+        "flags": [
+          "clipped"
+        ],
+        "sample_pixels": 1024,
+        "spatial_spread": 0.0
+      },
+      "nearest_named_color": {
+        "name": "red",
+        "hex": "#FF0000",
+        "delta_e_2000": 0.0
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "solid-gray",
+      "width": 32,
+      "height": 32,
+      "kind": "solid",
+      "color": [
+        128,
+        128,
+        128
+      ]
+    },
+    "expected": {
+      "hex": "#808080",
+      "rgb": {
+        "r": 128,
+        "g": 128,
+        "b": 128
+      },
+      "hsl": {
+        "h": 0,
+        "s": 0,
+        "l": 50
+      },
+      "quality": {
+        "flags": [],
+        "sample_pixels": 1024,
+        "spatial_spread": 0.0
+      },
+      "nearest_named_color": {
+        "name": "gray",
+        "hex": "#808080",
+        "delta_e_2000": 0.0
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "solid-green",
+      "width": 16,
+      "height": 16,
+      "kind": "solid",
+      "color": [
+        0,
+        255,
+        0
+      ]
+    },
+    "expected": {
+      "hex": "#00FF00",
+      "rgb": {
+        "r": 0,
+        "g": 255,
+        "b": 0
+      },
+      "hsl": {
+        "h": 120,
+        "s": 100,
+        "l": 50
+      },
+      "quality": {
+        "flags": [
+          "clipped"
+        ],
+        "sample_pixels": 256,
+        "spatial_spread": 0.0
+      },
+      "nearest_named_color": {
+        "name": "lime",
+        "hex": "#00FF00",
+        "delta_e_2000": 0.0
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "small-2x2",
+      "width": 2,
+      "height": 2,
+      "kind": "solid",
+      "color": [
+        10,
+        20,
+        30
+      ]
+    },
+    "expected": {
+      "hex": "#0A141E",
+      "rgb": {
+        "r": 10,
+        "g": 20,
+        "b": 30
+      },
+      "hsl": {
+        "h": 210,
+        "s": 50,
+        "l": 8
+      },
+      "quality": {
+        "flags": [
+          "small_sample",
+          "too_dark"
+        ],
+        "sample_pixels": 4,
+        "spatial_spread": 0.0
+      },
+      "nearest_named_color": {
+        "name": "black",
+        "hex": "#000000",
+        "delta_e_2000": 7.75
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "glare",
+      "width": 32,
+      "height": 32,
+      "kind": "solid",
+      "color": [
+        245,
+        245,
+        245
+      ]
+    },
+    "expected": {
+      "hex": "#F5F5F5",
+      "rgb": {
+        "r": 245,
+        "g": 245,
+        "b": 245
+      },
+      "hsl": {
+        "h": 0,
+        "s": 0,
+        "l": 96
+      },
+      "quality": {
+        "flags": [
+          "glare"
+        ],
+        "sample_pixels": 1024,
+        "spatial_spread": 0.0
+      },
+      "nearest_named_color": {
+        "name": "white",
+        "hex": "#FFFFFF",
+        "delta_e_2000": 2.01
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "mixed-split",
+      "width": 32,
+      "height": 32,
+      "kind": "split",
+      "colors": [
+        [
+          255,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          255
+        ]
+      ]
+    },
+    "expected": {
+      "hex": "#800080",
+      "rgb": {
+        "r": 128,
+        "g": 0,
+        "b": 128
+      },
+      "hsl": {
+        "h": 300,
+        "s": 100,
+        "l": 25
+      },
+      "quality": {
+        "flags": [
+          "clipped",
+          "mixed"
+        ],
+        "sample_pixels": 1024,
+        "spatial_spread": 91.32
+      },
+      "nearest_named_color": {
+        "name": "purple",
+        "hex": "#800080",
+        "delta_e_2000": 0.0
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "noise-16x16",
+      "width": 16,
+      "height": 16,
+      "kind": "noise",
+      "base": [
+        120,
+        130,
+        140
+      ],
+      "amplitude": 6,
+      "seed": 42
+    },
+    "expected": {
+      "hex": "#78828C",
+      "rgb": {
+        "r": 120,
+        "g": 130,
+        "b": 140
+      },
+      "hsl": {
+        "h": 210,
+        "s": 8,
+        "l": 51
+      },
+      "quality": {
+        "flags": [],
+        "sample_pixels": 256,
+        "spatial_spread": 1.64
+      },
+      "nearest_named_color": {
+        "name": "gray",
+        "hex": "#808080",
+        "delta_e_2000": 6.06
+      }
+    }
+  },
+  {
+    "spec": {
+      "name": "noise-20x12",
+      "width": 20,
+      "height": 12,
+      "kind": "noise",
+      "base": [
+        70,
+        90,
+        110
+      ],
+      "amplitude": 12,
+      "seed": 7
+    },
+    "expected": {
+      "hex": "#495A6D",
+      "rgb": {
+        "r": 73,
+        "g": 90,
+        "b": 109
+      },
+      "hsl": {
+        "h": 212,
+        "s": 20,
+        "l": 36
+      },
+      "quality": {
+        "flags": [],
+        "sample_pixels": 240,
+        "spatial_spread": 6.81
+      },
+      "nearest_named_color": {
+        "name": "dimgray",
+        "hex": "#696969",
+        "delta_e_2000": 11.86
+      }
+    }
+  }
+]

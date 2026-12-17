@@ -34,6 +34,14 @@ exposure, reflections and device processing.
 - **CIEDE2000 and nearest named color** express color difference/approximation in Lab (D65);
   the named-color list is a small local CSS subset, not exact Pantone or paint equivalents.
 
+## Phase 3 caveats
+
+- The **on-device estimator** is a browser-native port of the same median/Lab pipeline, verified
+  against Python on golden synthetic patches; the physical-camera limitations above still apply
+  identically. OpenCV.js/WASM was not required for parity and is not bundled.
+- The **WebSocket stream** returns the same estimates as HTTP and adds no accuracy; it is an
+  optional transport only.
+
 ## Practical tips
 
 - Use diffuse neutral lighting; avoid flash, glare, deep shadows and mixed color temperatures.

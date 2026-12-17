@@ -26,7 +26,9 @@ with fallback, image upload fallback, **dominant palette** (deterministic Lab k-
 with percentages), **GrabCut foreground selection** from a drag rectangle, **gray-reference white
 balance**, **CIEDE2000 pinned comparison**, nearest local named color, saved local palette
 (localStorage, copy/remove/clear, export JSON/CSS variables/PNG), installable **PWA shell**
-(manifest, icons, static-asset service worker), dark glass UI, stateless FastAPI
+(manifest, icons, static-asset service worker), **fully on-device analysis mode** (browser-native
+median/Lab estimator with parity tests against Python), optional **WebSocket stream** endpoint,
+dark glass UI, stateless FastAPI
 endpoints with strict validation and bounded concurrency, Docker Compose, CI,
 unit/integration/E2E tests and local HTTPS setup documentation for iPhones.
 
@@ -90,6 +92,18 @@ with D65 white point for Lab; no camera calibration is claimed.
 and `/_next/static/*` assets — never `/api` requests, frames or photos. Saved palettes can be
 exported as JSON, CSS custom properties or a rendered `chromalens-palette.png` image.
 
+**On-device mode:** switch the Engine toggle to **On-device** to analyze ROI frames entirely in the
+browser. It mirrors the Python pipeline (3×3 median filter, per-channel median, HSL, Lab quality
+flags/spatial spread, nearest named color) and is covered by shared golden parity fixtures
+(`tests/parity/roi-cases.json`) checked by both pytest and Vitest. It works offline once the app
+shell is loaded; dominant palette and GrabCut stay on the Local API engine.
+
+**WebSocket (optional):** `WS /api/v1/color/stream` accepts binary PNG/JPEG ROI frames, returns the
+same JSON result schema, validates origins, enforces the 256 KiB frame limit and processes
+sequentially (one frame in flight; overload returns an error without dropping the connection).
+The UI keeps HTTP by default because measured latency is already far below the 250 ms target; the
+stream is available for clients that want it (tests: `cd apps/api && uv run pytest tests/test_phase3_ws.py`).
+
 ## API
 
 `GET /healthz` → `{"status":"ok"}`
@@ -125,6 +139,11 @@ Returns `colors` (HEX/RGB/HSL, percentage, nearest named color), `sample_pixels`
 `used_foreground_mask`, `foreground_pixels` and `processing_ms`. Named colors are a small curated
 local CSS subset for approximate naming — not Pantone or paint equivalents.
 
+`WS /api/v1/color/stream` — origin-checked binary frame stream. Send PNG/JPEG bytes to receive
+an `AnalyzeResponse` JSON; send `{"type":"ping"}` to receive `{"type":"pong"}`; errors arrive as
+`{"error":{"code":"...","message":"..."}}`. Allowed browser origins default to localhost/127.0.0.1;
+set `CHROMALENS_ALLOWED_ORIGINS` (comma-separated) for LAN HTTPS origins.
+
 Errors use safe JSON (`400/413/415/422/503`): `{"error":{"code":"...","message":"..."}}`.
 Limits, flags, concurrency, GrabCut and logging rules are documented in
 [`docs/architecture.md`](docs/architecture.md).
@@ -141,12 +160,14 @@ make check       # lint + typecheck + test + web build
 
 Verified locally (Apple M4 Pro, macOS 27.2.1):
 
-- Backend **37 pytest tests passed**; Ruff and mypy strict clean.
-- Frontend **68 Vitest tests passed** (10 files); ESLint, tsc and Next.js build clean.
-- Playwright **16 E2E tests passed** (desktop + mobile Chromium): fake camera flow, image upload,
+- Backend **55 pytest tests passed** (including shared Python/JS parity fixtures and WebSocket
+  protocol/origin/size/overload tests); Ruff and mypy strict clean.
+- Frontend **81 Vitest tests passed** (11 files, including 11 golden on-device parity cases);
+  ESLint, tsc and Next.js build clean.
+- Playwright **18 E2E tests passed** (desktop + mobile Chromium): fake camera flow, image upload,
   saved palette persistence + JSON/CSS/PNG export, tap-to-sample mapping + pinned ΔE, dominant
-  palette + GrabCut foreground selection, gray-reference calibration and PWA manifest/service
-  worker static-asset caching.
+  palette + GrabCut foreground selection, gray-reference calibration, PWA manifest/service worker
+  static-asset caching and offline on-device analysis with zero API requests.
 - Docker images built and containers smoke-tested on an isolated network: API healthy, web
   `GET /` 200, proxied analyze returned `#3B82F6`.
 - Local HTTP performance on loopback (excludes camera capture and browser encoding):
@@ -196,13 +217,17 @@ Lockfiles `apps/api/uv.lock` and `apps/web/pnpm-lock.yaml` are committed.
 - [x] Phase 3 — PWA shell: manifest, icons and service worker caching static assets/shell only
       (never frames or `/api`; camera still subject to platform permissions)
 - [x] Phase 3 — Palette PNG export (alongside JSON and CSS variable exports)
-- [ ] Phase 3 — Optional fully on-device OpenCV.js/WASM mode with parity tests
-- [ ] Phase 3 — FastAPI WebSocket stream if measured HTTP limitations justify it
+- [x] Phase 3 — Optional fully on-device browser-native estimator mode (median/Lab pipeline,
+      works offline) with shared parity fixtures tested against Python; OpenCV.js/WASM not needed
+- [x] Phase 3 — FastAPI WebSocket stream (`/api/v1/color/stream`) with origin validation, size
+      limits, sequential backpressure and tests — available optionally; frontend keeps HTTP
+      because measurements show no limitation
 
 ## Privacy and cost
 
-Cropped samples are sent only to the analysis service running on your own computer; frames are
-never stored and no external analytics, cloud inference or paid services are used. The HEX value
+In Local API mode, cropped samples are sent only to the analysis service running on your own
+computer; in On-device mode they never leave the browser. Frames are never stored and no external
+analytics, cloud inference or paid services are used. The HEX value
 is an estimate from camera pixels — not a certified measurement of the physical material.
 Lighting, white balance, exposure, reflections and device processing change the result. Never
 commit TLS private keys or private photos.

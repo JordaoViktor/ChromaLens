@@ -15,6 +15,7 @@ import type { NormalizedRect } from "@/lib/roi";
 
 interface DominantPaletteProps {
   active: boolean;
+  requiresApi: boolean;
   result: PaletteResult | null;
   loading: boolean;
   error: string | null;
@@ -32,6 +33,7 @@ interface DominantPaletteProps {
 
 export function DominantPalette({
   active,
+  requiresApi,
   result,
   loading,
   error,
@@ -91,7 +93,7 @@ export function DominantPalette({
           <button
             type="button"
             onClick={onAnalyze}
-            disabled={loading || !active}
+            disabled={loading || !active || requiresApi}
             className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-sky-950/50 transition hover:from-sky-400 hover:to-indigo-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loading ? (
@@ -105,7 +107,7 @@ export function DominantPalette({
             type="button"
             aria-pressed={selecting}
             onClick={onToggleSelecting}
-            disabled={loading || !active}
+            disabled={loading || !active || requiresApi}
             className={`inline-flex min-h-10 items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
               selecting
                 ? "border-fuchsia-300/40 bg-fuchsia-400/15 text-fuchsia-100"
@@ -117,6 +119,13 @@ export function DominantPalette({
           </button>
         </div>
       </div>
+
+      {requiresApi ? (
+        <p className="mt-4 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-slate-300">
+          Dominant palette and foreground GrabCut require the <span className="text-white">Local API</span>{" "}
+          engine. Live color sampling is still available with On-device selected.
+        </p>
+      ) : null}
 
       {selecting ? (
         <p className="mt-4 rounded-xl border border-fuchsia-300/25 bg-fuchsia-400/10 px-3 py-2 text-xs text-fuchsia-100">
@@ -217,7 +226,7 @@ export function DominantPalette({
             {result.processing_ms.toFixed(2)} ms · deterministic k-means in Lab
           </p>
         </>
-      ) : !loading && !error ? (
+      ) : !requiresApi && active && !loading && !error ? (
         <div className="mt-5 flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-slate-950/30 px-6 py-8 text-center">
           <Layers aria-hidden="true" className="h-6 w-6 text-slate-500" />
           <p className="text-sm font-medium text-slate-200">No palette extracted yet</p>
